@@ -3,8 +3,10 @@
  * (the resolving half of internal/cbm/doc_tex.c).
  *
  * Resolves:
- *   include    \input / \include -> .tex file node (doc dir, then repo root;
- *              tries exact path, then appends ".tex")
+ *   include    \input / \include / \import / \verbatiminput -> file node (doc dir,
+ *              then repo root; tries exact path, then appends ".tex")
+ *   package    \usepackage / \RequirePackage -> local .sty file node only (missing
+ *              system TeX Live packages stay LOCAL, never unresolved)
  *   bib        \bibliography / \addbibresource -> .bib file node (exact, then ".bib")
  *   listing    \lstinputlisting -> file node or innermost code definition
  *              for [firstline, lastline] via cbm_doclink_md_segment
@@ -365,6 +367,13 @@ static void rt_resolve(const void *index, void *state, int run_file, const CBMDo
             rt_edge(out, node, 0, 0);
         } else {
             rt_unresolved(out, CBM_DOCLINK_REASON_MISSING);
+        }
+        return;
+    }
+    if (link->syntax == CBM_DOCLINK_TEX_PACKAGE) {
+        const cbm_gbuf_node_t *node = rt_lookup_file(x, graph, doc, link->raw, ".sty", NULL, 0);
+        if (node) {
+            rt_edge(out, node, 0, 0);
         }
         return;
     }

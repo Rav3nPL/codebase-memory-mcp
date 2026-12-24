@@ -220,8 +220,82 @@ TEST(tex_links_incremental) {
     PASS();
 }
 
+TEST(tex_extended_syntax) {
+    static const char *const EXT_DOC =
+        "\\documentclass{article}\n"
+        "\\usepackage[utf8]{amsmath,localpkg}\n"
+        "\\let\\iffoo\\iffalse\n"
+        "\\begin{document}\n"
+        "\\section{Alpha}\\label[section]{sec:alpha}\n"
+        "\\iffalse\n"
+        "\\section{Dead Section}\n"
+        "\\iftrue\n"
+        "\\input{chapters/dead}\n"
+        "\\fi\n"
+        "\\fii\n"
+        "\\fi\n"
+        "\\subparagraph{Leaf}\\label{sec:leaf}\n"
+        "Range \\crefrange{sec:alpha}{sec:leaf} and \\Vref{sec:leaf}.\n"
+        "\\input chapters/bare\n"
+        "\\import{chapters}{imported}\n"
+        "\\verbatiminput{snippet.py}\n"
+        "\\end{document}\n";
+
+    CBMFileResult *r = dm_extract(EXT_DOC, CBM_LANG_LATEX, "main.tex");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->doc_links.failed);
+
+    ASSERT_NOT_NULL(tex_def(r, "Alpha"));
+    ASSERT_NOT_NULL(tex_def(r, "Leaf"));
+    ASSERT_NULL(tex_def(r, "Dead Section"));
+    ASSERT_FALSE(tex_raw_has(r, "dead"));
+
+    ASSERT_NOT_NULL(r->doc_scope);
+    ASSERT_TRUE(strstr(r->doc_scope, "L\tsec:alpha\tp.main.Alpha\n") != NULL);
+    ASSERT_TRUE(strstr(r->doc_scope, "L\tsec:leaf\tp.main.Leaf\n") != NULL);
+
+    ASSERT_EQ(dm_find_token(r, "amsmath")->syntax, CBM_DOCLINK_TEX_PACKAGE);
+    ASSERT_EQ(dm_find_token(r, "localpkg")->syntax, CBM_DOCLINK_TEX_PACKAGE);
+    ASSERT_EQ(dm_find_token(r, "sec:alpha")->syntax, CBM_DOCLINK_TEX_REF);
+    ASSERT_EQ(dm_find_token(r, "sec:leaf")->syntax, CBM_DOCLINK_TEX_REF);
+    ASSERT_EQ(dm_find_token(r, "chapters/bare")->syntax, CBM_DOCLINK_TEX_INCLUDE);
+    ASSERT_EQ(dm_find_token(r, "chapters/imported")->syntax, CBM_DOCLINK_TEX_INCLUDE);
+    ASSERT_EQ(dm_find_token(r, "snippet.py")->syntax, CBM_DOCLINK_TEX_INCLUDE);
+    cbm_free_result(r);
+
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_dltex_ext_XXXXXX");
+    ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
+    char repo[512];
+    char db[512];
+    snprintf(repo, sizeof(repo), "%s/repo", tmp);
+    snprintf(db, sizeof(db), "%s/g.db", tmp);
+
+    th_write_file(TH_PATH(repo, "main.tex"), EXT_DOC);
+    th_write_file(TH_PATH(repo, "localpkg.sty"), "\\ProvidesPackage{localpkg}\n");
+    th_write_file(TH_PATH(repo, "chapters/bare.tex"), "\\section{Bare}\n");
+    th_write_file(TH_PATH(repo, "chapters/imported.tex"), "\\section{Imported}\n");
+    th_write_file(TH_PATH(repo, "snippet.py"), "x = 1\n");
+
+    ASSERT_EQ(dm_index(repo, db, NULL), 0);
+
+    ASSERT_TRUE(tex_edge(db, "main.tex.__file__", "localpkg.sty.__file__",
+                         "\"via\":\"latex\",\"syntax\":\"package\",\"tier\":\"exact\""));
+    ASSERT_TRUE(tex_edge(db, "main.Leaf", "main.Alpha", "\"syntax\":\"ref\""));
+    ASSERT_TRUE(tex_edge(db, "main.Leaf", "chapters.bare.tex.__file__", "\"syntax\":\"include\""));
+    ASSERT_TRUE(
+        tex_edge(db, "main.Leaf", "chapters.imported.tex.__file__", "\"syntax\":\"include\""));
+    ASSERT_TRUE(tex_edge(db, "main.Leaf", "snippet.py.__file__", "\"syntax\":\"include\""));
+    /* System package `amsmath` stays LOCAL, never an unresolved row. */
+    ASSERT_EQ(dm_count(db, "SELECT COUNT(*) FROM doc_link_unresolved"), 0);
+
+    th_cleanup(tmp);
+    PASS();
+}
+
 SUITE(doc_links_tex) {
     RUN_TEST(tex_scan_structure);
     RUN_TEST(tex_resolve_pipeline);
     RUN_TEST(tex_links_incremental);
+    RUN_TEST(tex_extended_syntax);
 }

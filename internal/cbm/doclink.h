@@ -149,8 +149,9 @@
     X(CBM_DOCLINK_ADOC_ATTRIBUTE, CBM_LANG_ASCIIDOC, "attribute", false, false, "MENTIONS")      \
     X(CBM_DOCLINK_ADOC_CODE_PATH, CBM_LANG_ASCIIDOC, "code_path", false, false, "MENTIONS")      \
     X(CBM_DOCLINK_ADOC_CODE_NAME, CBM_LANG_ASCIIDOC, "code_name", false, false, "MENTIONS")      \
-    /* latex (doc_tex.c): file includes, bibliography, code listings, inline code */             \
+    /* latex (doc_tex.c): includes, packages, bibliography, listings, refs, inline code */       \
     X(CBM_DOCLINK_TEX_INCLUDE, CBM_LANG_LATEX, "include", false, true, "MENTIONS")               \
+    X(CBM_DOCLINK_TEX_PACKAGE, CBM_LANG_LATEX, "package", false, true, "MENTIONS")               \
     X(CBM_DOCLINK_TEX_BIB, CBM_LANG_LATEX, "bib", false, true, "MENTIONS")                       \
     X(CBM_DOCLINK_TEX_LISTING, CBM_LANG_LATEX, "listing", false, true, "MENTIONS")               \
     X(CBM_DOCLINK_TEX_REF, CBM_LANG_LATEX, "ref", false, true, "MENTIONS")                       \
@@ -449,10 +450,10 @@ const char *cbm_doclink_antora_scan_scope(CBMExtractCtx *ctx);
 
 /* ── LaTeX / TeX (doc_tex.c) ───────────────────────────────────────── */
 
-/* LaTeX / TeX documents: a Section per heading (\part..\paragraph) and
- * references (\input, \include, \bibliography, \addbibresource,
- * \lstinputlisting, \ref/\nameref/\cref/\hyperref, \texttt, \verb) as doc-link
- * tokens. Runs instead of a grammar for CBM_LANG_LATEX. */
+/* LaTeX / TeX documents: a Section per heading (\part..\subparagraph) and
+ * references (\input, \include, \import, \verbatiminput, \usepackage,
+ * \bibliography, \addbibresource, \lstinputlisting, \ref/\cref/\crefrange/\hyperref,
+ * \texttt, \verb) as doc-link tokens. Runs instead of a grammar for CBM_LANG_LATEX. */
 void cbm_tex_extract_document(CBMExtractCtx *ctx);
 
 /* The LaTeX scope blob (defined \label{...} targets) starts with this tag line. */

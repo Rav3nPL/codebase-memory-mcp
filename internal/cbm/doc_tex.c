@@ -4,18 +4,21 @@
  *
  * Like AsciiDoc and PDF, LaTeX is read directly without a tree-sitter grammar.
  * Each sectioning command (\part, \chapter, \section, \subsection,
- * \subsubsection, \paragraph, with optional `*` and `[short]`) outside
- * comments and verbatim-like environments becomes a Section definition; its
- * text up to the next heading becomes its docstring.
+ * \subsubsection, \paragraph, \subparagraph, with optional `*` and `[short]`)
+ * outside comments (`%`, `\iffalse..\fi`) and verbatim-like environments
+ * becomes a Section definition; its text up to the next heading becomes its
+ * docstring.
  *
  * References become CBMDocLink tokens:
- *   include    \input{x}, \include{x} -> raw is target path
+ *   include    \input{x}, \input x, \include{x}, \import{d}{x}, \verbatiminput{x}
+ *              -> raw is target path
+ *   package    \usepackage[...]{a,b}, \RequirePackage[...]{a,b} -> local .sty only
  *   bib        \bibliography{a,b}, \addbibresource[...]{x} -> raw is target path
  *   listing    \lstinputlisting[...]{x}
  *              -> raw is "path\tfirstline\tlastline" (empty when omitted)
  *   ref        \ref{k}, \eqref{k}, \nameref{k}, \pageref{k}, \autoref{k},
- *              \vref{k}, \fref{k}, \cref{k1,k2}, \hyperref[k]{...}, and
- *              1-arg wrapper macros defined via \newcommand -> raw is key or "cmd\tkey"
+ *              \vref{k}, \Vref{k}, \fref{k}, \cref{k1,k2}, \crefrange{a}{b},
+ *              \hyperref[k]{...}, and 1-arg wrapper macros -> raw is key or "cmd\tkey"
  *   code_path, \texttt{x}, \verb|x| classified via cbm_doclink_md_classify_span
  *   code_name
  */
@@ -65,7 +68,11 @@ typedef enum {
     TX_CMD_HYPERREF,
     TX_CMD_REF,
     TX_CMD_REF_LIST,
+    TX_CMD_REF_RANGE,
+    TX_CMD_INPUT,
     TX_CMD_INCLUDE,
+    TX_CMD_IMPORT,
+    TX_CMD_PACKAGE,
     TX_CMD_BIB,
     TX_CMD_LISTING,
 } tx_cmd_kind_t;
@@ -407,8 +414,9 @@ static bool tx_is_section_cmd(const char *cmd, int len) {
         const char *name;
         int len;
     } CMDS[] = {
-        {TX_LIT("part")},       {TX_LIT("chapter")},       {TX_LIT("section")},
-        {TX_LIT("subsection")}, {TX_LIT("subsubsection")}, {TX_LIT("paragraph")},
+        {TX_LIT("part")},         {TX_LIT("chapter")},       {TX_LIT("section")},
+        {TX_LIT("subsection")},   {TX_LIT("subsubsection")}, {TX_LIT("paragraph")},
+        {TX_LIT("subparagraph")},
     };
     for (size_t i = 0; i < sizeof(CMDS) / sizeof(CMDS[0]); i++) {
         if (CMDS[i].len == len && memcmp(cmd, CMDS[i].name, (size_t)len) == 0) {
@@ -448,9 +456,69 @@ static bool tx_heading(const tx_doc_t *d, int ln, char *title, size_t cap) {
     return tx_read_title(d, ln, k, title, cap);
 }
 
+static bool tx_is_if_open_cmd(const char *cmd, int len) {
+    if (len < PAIR_LEN || cmd[0] != 'i' || cmd[SKIP_ONE] != 'f') {
+        return false;
+    }
+    /* \iff is math "if and only if", not a TeX conditional. */
+    return !(len == CBM_SZ_3 && cmd[PAIR_LEN] == 'f');
+}
+
+static bool tx_starts_iffalse(const char *s, int len, int *after) {
+    int k = tx_skip_blanks(s, len, 0);
+    if (k >= len || s[k] != '\\') {
+        return false;
+    }
+    int ca = k + SKIP_ONE;
+    int cb = ca;
+    while (cb < len && tx_alpha(s[cb])) {
+        cb++;
+    }
+    const size_t iflen = sizeof("iffalse") - SKIP_ONE;
+    if ((size_t)(cb - ca) != iflen || memcmp(s + ca, "iffalse", iflen) != 0) {
+        return false;
+    }
+    *after = cb;
+    return true;
+}
+
+/* Update nested \iffalse..\fi depth on one line. Enters only when \iffalse
+ * opens the line so `\let\if@foo\iffalse` in .sty files never triggers. */
+static bool tx_iffalse_line(const tx_line_t *line, int *depth) {
+    const char *s = line->s;
+    int len = line->code_len;
+    int k = 0;
+    if (*depth == 0) {
+        if (!tx_starts_iffalse(s, len, &k)) {
+            return false;
+        }
+        *depth = SKIP_ONE;
+    }
+    while (k < len && *depth > 0) {
+        const char *bs = memchr(s + k, '\\', (size_t)(len - k));
+        if (!bs) {
+            break;
+        }
+        int ca = (int)(bs - s) + SKIP_ONE;
+        int cb = ca;
+        while (cb < len && tx_alpha(s[cb])) {
+            cb++;
+        }
+        int clen = cb - ca;
+        if (clen == PAIR_LEN && s[ca] == 'f' && s[ca + SKIP_ONE] == 'i') {
+            (*depth)--;
+        } else if (tx_is_if_open_cmd(s + ca, clen)) {
+            (*depth)++;
+        }
+        k = cb > ca ? cb : ca + SKIP_ONE;
+    }
+    return true;
+}
+
 static void tx_mark_blocks(tx_doc_t *d) {
     char open_env[TX_ENV_MAX] = {0};
     unsigned char open_kind = TX_BLK_NONE;
+    int if_depth = 0;
     for (int i = 0; i < d->n; i++) {
         char env[TX_ENV_MAX];
         if (open_kind != TX_BLK_NONE) {
@@ -459,6 +527,10 @@ static void tx_mark_blocks(tx_doc_t *d) {
                 strcmp(env, open_env) == 0) {
                 open_kind = TX_BLK_NONE;
             }
+            continue;
+        }
+        if (tx_iffalse_line(&d->L[i], &if_depth)) {
+            d->in_block[i] = TX_BLK_COMMENT;
             continue;
         }
         if (!tx_env_tag(d->L[i].s, d->L[i].code_len, TX_LIT("begin"), env, sizeof(env))) {
@@ -899,20 +971,49 @@ static tx_cmd_kind_t tx_lookup_cmd(const char *cmd, int len) {
         {TX_LIT("renewcommand"), TX_CMD_NEWCMD},
         {TX_LIT("providecommand"), TX_CMD_NEWCMD},
         {TX_LIT("label"), TX_CMD_LABEL},
+        {TX_LIT("zlabel"), TX_CMD_LABEL},
         {TX_LIT("hyperref"), TX_CMD_HYPERREF},
         {TX_LIT("ref"), TX_CMD_REF},
         {TX_LIT("eqref"), TX_CMD_REF},
         {TX_LIT("pageref"), TX_CMD_REF},
         {TX_LIT("autoref"), TX_CMD_REF},
+        {TX_LIT("autopageref"), TX_CMD_REF},
         {TX_LIT("nameref"), TX_CMD_REF},
         {TX_LIT("vref"), TX_CMD_REF},
+        {TX_LIT("Vref"), TX_CMD_REF},
         {TX_LIT("fref"), TX_CMD_REF},
+        {TX_LIT("footref"), TX_CMD_REF},
+        {TX_LIT("subref"), TX_CMD_REF},
         {TX_LIT("cref"), TX_CMD_REF_LIST},
         {TX_LIT("Cref"), TX_CMD_REF_LIST},
         {TX_LIT("cpageref"), TX_CMD_REF_LIST},
         {TX_LIT("Cpageref"), TX_CMD_REF_LIST},
-        {TX_LIT("input"), TX_CMD_INCLUDE},
+        {TX_LIT("zcref"), TX_CMD_REF_LIST},
+        {TX_LIT("zcpageref"), TX_CMD_REF_LIST},
+        {TX_LIT("namecref"), TX_CMD_REF_LIST},
+        {TX_LIT("nameCref"), TX_CMD_REF_LIST},
+        {TX_LIT("lcnamecref"), TX_CMD_REF_LIST},
+        {TX_LIT("namecrefs"), TX_CMD_REF_LIST},
+        {TX_LIT("nameCrefs"), TX_CMD_REF_LIST},
+        {TX_LIT("lcnamecrefs"), TX_CMD_REF_LIST},
+        {TX_LIT("labelcref"), TX_CMD_REF_LIST},
+        {TX_LIT("labelcpageref"), TX_CMD_REF_LIST},
+        {TX_LIT("crefrange"), TX_CMD_REF_RANGE},
+        {TX_LIT("Crefrange"), TX_CMD_REF_RANGE},
+        {TX_LIT("vrefrange"), TX_CMD_REF_RANGE},
+        {TX_LIT("vpagerefrange"), TX_CMD_REF_RANGE},
+        {TX_LIT("input"), TX_CMD_INPUT},
         {TX_LIT("include"), TX_CMD_INCLUDE},
+        {TX_LIT("verbatiminput"), TX_CMD_INCLUDE},
+        {TX_LIT("VerbatimInput"), TX_CMD_INCLUDE},
+        {TX_LIT("import"), TX_CMD_IMPORT},
+        {TX_LIT("subimport"), TX_CMD_IMPORT},
+        {TX_LIT("inputfrom"), TX_CMD_IMPORT},
+        {TX_LIT("subinputfrom"), TX_CMD_IMPORT},
+        {TX_LIT("includefrom"), TX_CMD_IMPORT},
+        {TX_LIT("subincludefrom"), TX_CMD_IMPORT},
+        {TX_LIT("usepackage"), TX_CMD_PACKAGE},
+        {TX_LIT("RequirePackage"), TX_CMD_PACKAGE},
         {TX_LIT("bibliography"), TX_CMD_BIB},
         {TX_LIT("addbibresource"), TX_CMD_BIB},
         {TX_LIT("lstinputlisting"), TX_CMD_LISTING},
@@ -964,6 +1065,109 @@ static int tx_handle_braced_targets(tx_doc_t *d, int ln, int p, int fallback, in
         return fallback;
     }
     tx_push_targets(d, ln, syntax, s, a, b, split_comma);
+    return next;
+}
+
+static int tx_handle_label(tx_doc_t *d, int ln, int p, int fallback) {
+    const char *s = d->L[ln].s;
+    int len = d->L[ln].code_len;
+    p = tx_skip_blanks(s, len, p);
+    /* cleveref optional type argument: \label[lemma]{lem:foo} */
+    if (p < len && s[p] == '[') {
+        p = tx_skip_brackets(s, len, p, NULL, NULL);
+        if (p < 0) {
+            return fallback;
+        }
+    }
+    int a = 0;
+    int b = 0;
+    int next = tx_braced_arg(s, len, p, &a, &b);
+    if (next < 0) {
+        return fallback;
+    }
+    tx_trim(s, &a, &b);
+    tx_record_label(d, ln, s + a, b - a);
+    return next;
+}
+
+static int tx_handle_ref_range(tx_doc_t *d, int ln, int p, int fallback) {
+    const char *s = d->L[ln].s;
+    int len = d->L[ln].code_len;
+    if (p < len && s[p] == '*') {
+        p++;
+    }
+    int a1 = 0;
+    int b1 = 0;
+    int p2 = tx_braced_arg(s, len, p, &a1, &b1);
+    if (p2 < 0) {
+        return fallback;
+    }
+    tx_push_item(d, ln, CBM_DOCLINK_TEX_REF, s, a1, b1);
+    int a2 = 0;
+    int b2 = 0;
+    int next = tx_braced_arg(s, len, p2, &a2, &b2);
+    if (next < 0) {
+        return p2;
+    }
+    tx_push_item(d, ln, CBM_DOCLINK_TEX_REF, s, a2, b2);
+    return next;
+}
+
+static bool tx_bare_path_char(char c) {
+    return !tx_blank(c) && c != '{' && c != '}' && c != '\\' && c != '[' && c != ']';
+}
+
+static int tx_handle_input(tx_doc_t *d, int ln, int p, int fallback) {
+    const char *s = d->L[ln].s;
+    int len = d->L[ln].code_len;
+    int sp = tx_skip_blanks(s, len, p);
+    if (sp < len && s[sp] == '{') {
+        return tx_handle_braced_targets(d, ln, sp, fallback, CBM_DOCLINK_TEX_INCLUDE, false, false,
+                                        false);
+    }
+    /* Classic TeX space form: `\input filename` */
+    if (sp == p || sp >= len || !tx_bare_path_char(s[sp])) {
+        return fallback;
+    }
+    int end = sp;
+    while (end < len && tx_bare_path_char(s[end])) {
+        end++;
+    }
+    tx_push_item(d, ln, CBM_DOCLINK_TEX_INCLUDE, s, sp, end);
+    return end;
+}
+
+static int tx_handle_import(tx_doc_t *d, int ln, int p, int fallback) {
+    const char *s = d->L[ln].s;
+    int len = d->L[ln].code_len;
+    int da = 0;
+    int db = 0;
+    int p2 = tx_braced_arg(s, len, p, &da, &db);
+    if (p2 < 0) {
+        return fallback;
+    }
+    int fa = 0;
+    int fb = 0;
+    int next = tx_braced_arg(s, len, p2, &fa, &fb);
+    if (next < 0) {
+        return fallback;
+    }
+    tx_trim(s, &da, &db);
+    tx_trim(s, &fa, &fb);
+    if (!tx_valid_target(s + fa, fb - fa, false)) {
+        return next;
+    }
+    if (db == da) {
+        tx_push(d, ln, CBM_DOCLINK_TEX_INCLUDE,
+                cbm_arena_strndup(d->ctx->arena, s + fa, (size_t)(fb - fa)));
+        return next;
+    }
+    if (tx_valid_target(s + da, db - da, false)) {
+        const char *sep = s[db - SKIP_ONE] == '/' ? "" : "/";
+        tx_push(
+            d, ln, CBM_DOCLINK_TEX_INCLUDE,
+            cbm_arena_sprintf(d->ctx->arena, "%.*s%s%.*s", db - da, s + da, sep, fb - fa, s + fa));
+    }
     return next;
 }
 
@@ -1038,13 +1242,7 @@ static int tx_dispatch_cmd(tx_doc_t *d, int ln, const char *cmd, int clen, int c
         tx_scan_newcommand(d, ln, cb);
         return cb;
     case TX_CMD_LABEL:
-        next = tx_braced_arg(s, len, cb, &a, &b);
-        if (next > 0) {
-            tx_trim(s, &a, &b);
-            tx_record_label(d, ln, s + a, b - a);
-            return next;
-        }
-        return cb;
+        return tx_handle_label(d, ln, cb, cb);
     case TX_CMD_HYPERREF:
         next = tx_skip_brackets(s, len, tx_skip_blanks(s, len, cb), &a, &b);
         if (next > 0) {
@@ -1056,9 +1254,17 @@ static int tx_dispatch_cmd(tx_doc_t *d, int ln, const char *cmd, int clen, int c
         return tx_handle_braced_targets(d, ln, cb, cb, CBM_DOCLINK_TEX_REF, true, false, false);
     case TX_CMD_REF_LIST:
         return tx_handle_braced_targets(d, ln, cb, cb, CBM_DOCLINK_TEX_REF, true, false, true);
+    case TX_CMD_REF_RANGE:
+        return tx_handle_ref_range(d, ln, cb, cb);
+    case TX_CMD_INPUT:
+        return tx_handle_input(d, ln, cb, cb);
     case TX_CMD_INCLUDE:
         return tx_handle_braced_targets(d, ln, cb, cb, CBM_DOCLINK_TEX_INCLUDE, false, false,
                                         false);
+    case TX_CMD_IMPORT:
+        return tx_handle_import(d, ln, cb, cb);
+    case TX_CMD_PACKAGE:
+        return tx_handle_braced_targets(d, ln, cb, cb, CBM_DOCLINK_TEX_PACKAGE, false, true, true);
     case TX_CMD_BIB:
         return tx_handle_braced_targets(d, ln, cb, cb, CBM_DOCLINK_TEX_BIB, false, true, true);
     case TX_CMD_LISTING:
