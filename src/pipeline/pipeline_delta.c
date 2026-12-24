@@ -1205,7 +1205,12 @@ int64_t cbm_delta_preseed(cbm_store_t *store, const char *project, cbm_gbuf_t *g
      * And a VB6 member's kind (CBM_PROP_VB6_MEMBER, #2564): the VB6 call
      * check (vb6_call_fits) reads it to refuse `Left$(s, 3)` an unchanged
      * file's `Property Get Left()`, as a full build does; only VB6 rows carry
-     * the key, so no other proxy changes. */
+     * the key, so no other proxy changes.
+     *
+     * And LaTeX Section nodes (.tex/.ltx/.sty): cross-file `\ref{label}`
+     * targets an unchanged file's Section by qualified name (doc_links_tex.c),
+     * so closure repair needs those Section proxies resident (zero rows loaded
+     * for repos without LaTeX). */
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(
             db,
@@ -1247,8 +1252,10 @@ int64_t cbm_delta_preseed(cbm_store_t *store, const char *project, cbm_gbuf_t *g
             " CASE WHEN instr(properties, '\"" CBM_PROP_VB6_MEMBER "\"') > 0"
             " THEN json_extract(properties, '$." CBM_PROP_VB6_MEMBER "') END"
             " FROM nodes"
-            " WHERE project = ?1 AND label NOT IN"
+            " WHERE project = ?1 AND (label NOT IN"
             " ('Macro','Comment','Section','Branch','Commit','Tag')"
+            " OR (label = 'Section' AND (file_path LIKE '%.tex' OR file_path LIKE '%.ltx'"
+            " OR file_path LIKE '%.sty')))"
             " ORDER BY id",
             CBM_NOT_FOUND, &stmt, NULL) != SQLITE_OK) {
         return -1;

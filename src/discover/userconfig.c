@@ -167,6 +167,8 @@ static const lang_name_entry_t LANG_NAME_TABLE[] = {
     {"chialisp", CBM_LANG_CHIALISP},
     {"pdf", CBM_LANG_PDF},
     {"asciidoc", CBM_LANG_ASCIIDOC},
+    {"latex", CBM_LANG_LATEX},
+    {"tex", CBM_LANG_LATEX},
     {"diagram", CBM_LANG_DIAGRAM},
     {"openapi", CBM_LANG_OPENAPI},
     {"st", CBM_LANG_ST},

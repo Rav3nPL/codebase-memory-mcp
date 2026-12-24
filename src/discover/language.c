@@ -649,6 +649,10 @@ static const ext_entry_t EXT_TABLE[] = {
     {".dio", CBM_LANG_DIAGRAM},
     {".excalidraw", CBM_LANG_DIAGRAM},
     {".asciidoc", CBM_LANG_ASCIIDOC},
+    /* LaTeX / TeX, read without a grammar (doc_tex.c) */
+    {".tex", CBM_LANG_LATEX},
+    {".ltx", CBM_LANG_LATEX},
+    {".sty", CBM_LANG_LATEX},
 
     /* Slang */
     {".slang", CBM_LANG_SLANG},
@@ -869,6 +873,7 @@ static const char *LANG_NAMES[CBM_LANG_COUNT] = {
     [CBM_LANG_CHIALISP] = "Chialisp",
     [CBM_LANG_PDF] = "PDF",
     [CBM_LANG_ASCIIDOC] = "AsciiDoc",
+    [CBM_LANG_LATEX] = "LaTeX",
     [CBM_LANG_DIAGRAM] = "Diagram",
     [CBM_LANG_OPENAPI] = "OpenAPI",
     [CBM_LANG_FENNEL] = "Fennel",

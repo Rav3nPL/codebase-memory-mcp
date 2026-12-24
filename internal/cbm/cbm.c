@@ -4317,6 +4317,25 @@ static CBMFileResult *extract_file_ex_body(
         cbm_index_mark_done(rel_path);
         return result;
     }
+    /* LaTeX / TeX has no grammar: its headings, includes, bibliography,
+     * listings and inline code spans are read from the text (doc_tex.c). */
+    if (language == CBM_LANG_LATEX) {
+        result->module_qn = cbm_fqn_module_source_lang(a, project, rel_path, language);
+        CBMExtractCtx tex_ctx = {
+            .arena = a,
+            .scratch = scratch,
+            .result = result,
+            .source = source,
+            .source_len = source_len,
+            .language = language,
+            .project = project,
+            .rel_path = rel_path,
+            .module_qn = result->module_qn,
+        };
+        cbm_tex_extract_document(&tex_ctx);
+        cbm_index_mark_done(rel_path);
+        return result;
+    }
     /* Diagram files have no grammar either: each format is read from the text
      * (diagram.c). */
     if (language == CBM_LANG_DIAGRAM) {

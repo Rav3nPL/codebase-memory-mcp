@@ -218,6 +218,7 @@ typedef enum {
     CBM_LANG_VISUALBASIC, // VB.NET (.vb — WinForms, class libraries)
     CBM_LANG_ST,          // IEC 61131-3 Structured Text (.st)
     CBM_LANG_VB6,         // Visual Basic 6 / VBA (.bas/.cls/.frm/.ctl/.dsr/.pag — tree-sitter-vba)
+    CBM_LANG_LATEX,       // LaTeX / TeX documents, read without a grammar (doc_tex.c)
     CBM_LANG_COUNT
 } CBMLanguage;
 
