@@ -293,9 +293,64 @@ TEST(tex_extended_syntax) {
     PASS();
 }
 
+TEST(tex_edge_cases) {
+    static const char *const EDGE_DOC =
+        "\\label{lbl:preamble}\n"
+        "\\href{https://example.com}{link}\n"
+        "\\ref{bad\tkey}\n"
+        "\\lstinputlisting{bad\tpath.c}\n"
+        "\\section{Repeated}\\label{lbl:duphead}\n"
+        "\\section{Repeated}\n"
+        "\\section{Unique}\\label{sec:dup}\n"
+        "\\ref{lbl:preamble} \\ref{lbl:duphead} \\ref{sec:dup} \\ref{sec:nope}\n"
+        "\\input{../shared}\n"
+        "\\input{../../escape}\n";
+
+    CBMFileResult *r = dm_extract(EDGE_DOC, CBM_LANG_LATEX, "chapters/edge.tex");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->doc_links.failed);
+    ASSERT_FALSE(tex_raw_has(r, "bad\t"));
+    ASSERT_FALSE(tex_raw_has(r, "example.com"));
+    cbm_free_result(r);
+
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_dltex_edge_XXXXXX");
+    ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
+    char repo[512];
+    char db[512];
+    snprintf(repo, sizeof(repo), "%s/repo", tmp);
+    snprintf(db, sizeof(db), "%s/g.db", tmp);
+
+    th_write_file(TH_PATH(repo, "chapters/edge.tex"), EDGE_DOC);
+    th_write_file(TH_PATH(repo, "shared.tex"), "\\section{Shared}\\label{sec:dup}\n");
+
+    ASSERT_EQ(dm_index(repo, db, NULL), 0);
+
+    /* Preamble label and duplicate-heading label both fall back to File node. */
+    ASSERT_TRUE(
+        tex_edge(db, "chapters.edge.Unique", "chapters.edge.tex.__file__", "\"syntax\":\"ref\""));
+    /* Relative ../shared resolves to repo-root shared.tex. */
+    ASSERT_TRUE(tex_edge(db, "chapters.edge.Unique", "shared.tex.__file__",
+                         "\"syntax\":\"include\",\"tier\":\"exact\""));
+    /* Duplicate \label{sec:dup} -> ambiguous; missing \ref and root-escaping .. -> missing. */
+    ASSERT_EQ(dm_count(db, "SELECT COUNT(*) FROM doc_link_unresolved "
+                           "WHERE raw = 'sec:dup' AND reason = 'ambiguous'"),
+              1);
+    ASSERT_EQ(dm_count(db, "SELECT COUNT(*) FROM doc_link_unresolved "
+                           "WHERE raw = 'sec:nope' AND reason = 'missing'"),
+              1);
+    ASSERT_EQ(dm_count(db, "SELECT COUNT(*) FROM doc_link_unresolved "
+                           "WHERE raw = '../../escape' AND reason = 'missing'"),
+              1);
+
+    th_cleanup(tmp);
+    PASS();
+}
+
 SUITE(doc_links_tex) {
     RUN_TEST(tex_scan_structure);
     RUN_TEST(tex_resolve_pipeline);
     RUN_TEST(tex_links_incremental);
     RUN_TEST(tex_extended_syntax);
+    RUN_TEST(tex_edge_cases);
 }

@@ -61,6 +61,7 @@ enum {
 
 typedef enum {
     TX_CMD_NONE = 0,
+    TX_CMD_IGNORE,
     TX_CMD_VERB,
     TX_CMD_TEXTTT,
     TX_CMD_NEWCMD,
@@ -752,18 +753,21 @@ static void tx_scope_ensure_header(tx_doc_t *d) {
     }
 }
 
-static bool tx_valid_target(const char *s, int len, bool forbid_tab) {
+static bool tx_valid_target(const char *s, int len) {
     if (len <= 0 || len >= TX_FIELD_MAX) {
         return false;
     }
-    if (memchr(s, '\\', (size_t)len) || memchr(s, '#', (size_t)len)) {
-        return false;
+    for (int i = 0; i < len; i++) {
+        char c = s[i];
+        if (c == '\\' || c == '#' || c == '\t' || c == '\n' || c == '\r') {
+            return false;
+        }
     }
-    return !forbid_tab || !memchr(s, '\t', (size_t)len);
+    return true;
 }
 
 static void tx_record_label(tx_doc_t *d, int line, const char *key, int klen) {
-    if (!tx_valid_target(key, klen, true) || memchr(key, '\n', (size_t)klen)) {
+    if (!tx_valid_target(key, klen)) {
         return;
     }
     tx_scope_ensure_header(d);
@@ -943,7 +947,7 @@ static void tx_push_code_span(tx_doc_t *d, int ln, const char *s, int n) {
 
 static void tx_push_item(tx_doc_t *d, int ln, int syntax, const char *s, int a, int b) {
     tx_trim(s, &a, &b);
-    if (tx_valid_target(s + a, b - a, false)) {
+    if (tx_valid_target(s + a, b - a)) {
         tx_push(d, ln, syntax, cbm_arena_strndup(d->ctx->arena, s + a, (size_t)(b - a)));
     }
 }
@@ -1017,6 +1021,8 @@ static tx_cmd_kind_t tx_lookup_cmd(const char *cmd, int len) {
         {TX_LIT("bibliography"), TX_CMD_BIB},
         {TX_LIT("addbibresource"), TX_CMD_BIB},
         {TX_LIT("lstinputlisting"), TX_CMD_LISTING},
+        {TX_LIT("href"), TX_CMD_IGNORE},
+        {TX_LIT("refstepcounter"), TX_CMD_IGNORE},
     };
     for (size_t i = 0; i < sizeof(TABLE) / sizeof(TABLE[0]); i++) {
         if (TABLE[i].len == len && memcmp(cmd, TABLE[i].name, (size_t)len) == 0) {
@@ -1154,7 +1160,7 @@ static int tx_handle_import(tx_doc_t *d, int ln, int p, int fallback) {
     }
     tx_trim(s, &da, &db);
     tx_trim(s, &fa, &fb);
-    if (!tx_valid_target(s + fa, fb - fa, false)) {
+    if (!tx_valid_target(s + fa, fb - fa)) {
         return next;
     }
     if (db == da) {
@@ -1162,7 +1168,7 @@ static int tx_handle_import(tx_doc_t *d, int ln, int p, int fallback) {
                 cbm_arena_strndup(d->ctx->arena, s + fa, (size_t)(fb - fa)));
         return next;
     }
-    if (tx_valid_target(s + da, db - da, false)) {
+    if (tx_valid_target(s + da, db - da)) {
         const char *sep = s[db - SKIP_ONE] == '/' ? "" : "/";
         tx_push(
             d, ln, CBM_DOCLINK_TEX_INCLUDE,
@@ -1190,7 +1196,7 @@ static int tx_handle_listing(tx_doc_t *d, int ln, int p, int fallback) {
         return fallback;
     }
     tx_trim(s, &a, &b);
-    if (tx_valid_target(s + a, b - a, false)) {
+    if (tx_valid_target(s + a, b - a)) {
         char first[TX_OPT_INT_MAX] = {0};
         char last[TX_OPT_INT_MAX] = {0};
         if (ob > oa) {
@@ -1205,6 +1211,9 @@ static int tx_handle_listing(tx_doc_t *d, int ln, int p, int fallback) {
 
 static int tx_handle_wrapper_call(tx_doc_t *d, int ln, const char *cmd, int clen, int p,
                                   int fallback) {
+    if (clen >= TX_WRAPPER_MAX) {
+        return fallback;
+    }
     const char *s = d->L[ln].s;
     int len = d->L[ln].code_len;
     int a = 0;
@@ -1214,7 +1223,7 @@ static int tx_handle_wrapper_call(tx_doc_t *d, int ln, const char *cmd, int clen
         return fallback;
     }
     tx_trim(s, &a, &b);
-    if (tx_valid_target(s + a, b - a, true)) {
+    if (tx_valid_target(s + a, b - a)) {
         tx_push(d, ln, CBM_DOCLINK_TEX_REF,
                 cbm_arena_sprintf(d->ctx->arena, "%.*s\t%.*s", clen, cmd, b - a, s + a));
     }
@@ -1228,6 +1237,8 @@ static int tx_dispatch_cmd(tx_doc_t *d, int ln, const char *cmd, int clen, int c
     int b = 0;
     int next = CBM_NOT_FOUND;
     switch (tx_lookup_cmd(cmd, clen)) {
+    case TX_CMD_IGNORE:
+        return cb;
     case TX_CMD_VERB:
         return tx_handle_verb(d, ln, cb, cb);
     case TX_CMD_TEXTTT:
@@ -1313,7 +1324,7 @@ void cbm_tex_extract_document(CBMExtractCtx *ctx) {
         .scratch = scratch,
         .scope = {.a = scratch},
     };
-    d.span_buf = (char *)cbm_arena_alloc(d.scratch, (size_t)(TX_SPAN_MAX + SKIP_ONE) * PAIR_LEN);
+    d.span_buf = (char *)cbm_arena_alloc(d.scratch, (size_t)TX_SPAN_MAX + SKIP_ONE);
     if (!d.span_buf || !tx_lines(&d, ctx->source, ctx->source_len)) {
         ctx->result->doc_links.failed = true;
         return;

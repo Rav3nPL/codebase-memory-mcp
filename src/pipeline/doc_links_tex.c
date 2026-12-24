@@ -255,7 +255,7 @@ static void rt_unresolved(cbm_doclink_outcome_t *out, int reason) {
 }
 
 static uint32_t rt_parse_u32(const char *s) {
-    if (!s || !s[0]) {
+    if (!s || s[0] < '0' || s[0] > '9') {
         return 0;
     }
     char *end = NULL;
