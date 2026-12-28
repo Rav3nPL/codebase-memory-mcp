@@ -4937,6 +4937,37 @@ static bool jvm_cs_is_exported(TSNode decl, const char *source, CBMLanguage lang
 
 /* is_exported of a definition declared by `decl`: Java and C# read the access
  * keywords, every other language keeps the name rule of cbm_is_exported. */
+/* A free function only its own source file can name: `static`, or inside an
+ * anonymous namespace. A header's copy belongs to every includer. */
+static bool c_family_file_local(const CBMExtractCtx *ctx, TSNode node) {
+    if (ctx->language != CBM_LANG_C && ctx->language != CBM_LANG_CPP &&
+        ctx->language != CBM_LANG_CUDA) {
+        return false;
+    }
+    const char *ext = strrchr(ctx->rel_path, '.');
+    if (!ext || (strcmp(ext, ".c") != 0 && strcmp(ext, ".cpp") != 0 && strcmp(ext, ".cc") != 0 &&
+                 strcmp(ext, ".cxx") != 0 && strcmp(ext, ".cu") != 0)) {
+        return false;
+    }
+    uint32_t n = ts_node_child_count(node);
+    for (uint32_t i = 0; i < n; i++) {
+        TSNode child = ts_node_child(node, i);
+        if (strcmp(ts_node_type(child), "storage_class_specifier") == 0) {
+            const char *text = cbm_node_text(ctx->arena, child, ctx->source);
+            if (text && strcmp(text, "static") == 0) {
+                return true;
+            }
+        }
+    }
+    for (TSNode up = ts_node_parent(node); !ts_node_is_null(up); up = ts_node_parent(up)) {
+        if (strcmp(ts_node_type(up), "namespace_definition") == 0 &&
+            ts_node_is_null(ts_node_child_by_field_name(up, TS_FIELD("name")))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool def_is_exported(const CBMExtractCtx *ctx, TSNode decl, const char *name) {
     if (ctx->language == CBM_LANG_JAVA || ctx->language == CBM_LANG_CSHARP) {
         return jvm_cs_is_exported(decl, ctx->source, ctx->language);
@@ -10044,6 +10075,7 @@ static void extract_func_def(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec 
     def.end_line = ts_node_end_point(def_end_node(ctx->language, node)).row + TS_LINE_OFFSET;
     def.lines = (int)(def.end_line - def.start_line + TS_LINE_OFFSET);
     def.is_exported = def_is_exported(ctx, node, name);
+    def.is_file_local = c_family_file_local(ctx, node);
     if (ctx->language == CBM_LANG_RUST &&
         strcmp(ts_node_type(node), "function_signature_item") == 0) {
         def.is_abstract = true;
@@ -17289,7 +17321,8 @@ static const char *compute_class_qn(CBMExtractCtx *ctx, TSNode node, const char 
         name_node = cbm_ocaml_module_binding_name(ctx->language, node);
     }
     if (!ts_node_is_null(name_node)) {
-        char *cname = cbm_node_text(ctx->arena, name_node, ctx->source);
+        const char *cname = cbm_dotted_scope_name(
+            ctx->arena, name_node, cbm_node_text(ctx->arena, name_node, ctx->source));
         /* C#: the enclosing scope of a generic type's members and nested
          * types is X`1, the QN emit_class_def gives the type (#3357). */
         int arity = ctx->language == CBM_LANG_CSHARP ? cbm_csharp_type_arity(node) : 0;

@@ -197,6 +197,7 @@ struct cbm_registry {
     bool scala_object_fences;
     CBMHashTable *scope_names;
     CBMHashTable *file_scope_defs;
+    CBMHashTable *file_local; /* QNs with internal linkage; keys borrowed from exact */
     /* VB.NET: class QN -> its memoized Inherits closure (vb_base_closure_t,
      * key and value owned). NULL until cbm_registry_build_vb_base_closures
      * runs; the VB ownership walk falls back to a bounded live walk then. */
@@ -2462,6 +2463,9 @@ void cbm_registry_free(cbm_registry_t *r) {
         cbm_ht_foreach(r->scope_names, free_vb_folded, NULL);
         cbm_ht_free(r->scope_names);
     }
+    if (r->file_local) {
+        cbm_ht_free(r->file_local);
+    }
     if (r->file_scope_defs) {
         cbm_ht_free(r->file_scope_defs);
     }
@@ -2936,6 +2940,29 @@ static void swift_index_overload(cbm_registry_t *r, const char *qn, const char *
         }
     }
     cbm_da_push(overloads, (char *)owned);
+}
+
+void cbm_registry_set_file_local(cbm_registry_t *r, const char *qualified_name) {
+    const char *key = r && qualified_name ? cbm_ht_get_key(r->exact, qualified_name) : NULL;
+    if (!key) {
+        return;
+    }
+    if (!r->file_local) {
+        r->file_local = cbm_ht_create(CBM_SZ_1K);
+    }
+    if (r->file_local) {
+        cbm_ht_set(r->file_local, key, (void *)key);
+    }
+}
+
+/* shortcut: a source file #include'd by another loses edges to its statics;
+ * revisit when includes of source files are tracked apart from headers. */
+static bool hidden_from_module(const cbm_registry_t *r, const char *qn, const char *module_qn) {
+    if (!r->file_local || !cbm_ht_get(r->file_local, qn)) {
+        return false;
+    }
+    size_t mlen = module_qn ? strlen(module_qn) : 0;
+    return mlen == 0 || strncmp(qn, module_qn, mlen) != 0 || qn[mlen] != '.';
 }
 
 void cbm_registry_set_swift_signature(cbm_registry_t *r, const char *qualified_name,
@@ -4838,6 +4865,34 @@ static cbm_resolution_t resolve_name_lookup(const cbm_registry_t *r, const char 
     if (!arr || arr->count == 0) {
         return empty_result();
     }
+    qn_array_t linked;
+    char *linked_items[REG_MAX_CANDIDATES];
+    uint8_t linked_test[REG_MAX_CANDIDATES];
+    uint8_t linked_lang[REG_MAX_CANDIDATES];
+    if (r->file_local && arr->count <= REG_MAX_CANDIDATES) {
+        const uint8_t *flags = qn_test_flags(arr);
+        const uint8_t *langs = qn_lang_flags(arr);
+        int n = 0;
+        for (int i = 0; i < arr->count; i++) {
+            if (hidden_from_module(r, arr->items[i], module_qn)) {
+                continue;
+            }
+            linked_items[n] = arr->items[i];
+            linked_test[n] = flags[i];
+            linked_lang[n] = langs[i];
+            n++;
+        }
+        if (n == 0) {
+            return empty_result();
+        }
+        linked = (qn_array_t){.items = linked_items,
+                              .count = n,
+                              .cap = n,
+                              .is_test = linked_test,
+                              .is_test_cap = n,
+                              .lang = linked_lang};
+        arr = &linked;
+    }
     if (arr->count > REG_MAX_CANDIDATES) {
         /* Too many to weigh by name. A qualified callee whose whole tail names
          * one candidate needs no weighing (#2924): one string comparison each,
@@ -4851,7 +4906,7 @@ static cbm_resolution_t resolve_name_lookup(const cbm_registry_t *r, const char 
             return empty_result();
         }
         const char *q = qualified_suffix_match(arr, callee_name, skip_members ? r : NULL);
-        if (q &&
+        if (q && !hidden_from_module(r, q, module_qn) &&
             qualified_root_names_project(callee_name, q, module_qn, import_keys, import_count)) {
             return (cbm_resolution_t){q, "qualified_suffix", CONF_QUALIFIED_SUFFIX, REG_RESOLVED};
         }
@@ -6919,6 +6974,31 @@ cbm_resolution_t cbm_registry_resolve_base(const cbm_registry_t *r, const char *
                                 import_map_count, true, lang);
 }
 
+/* A C++ constructor has no name of its own: a reference that lands on
+ * `T.T` names the class T. */
+static cbm_resolution_t cpp_ctor_ref_to_class(const cbm_registry_t *r, cbm_resolution_t res) {
+    const char *qn = res.qualified_name;
+    const char *last = qn ? strrchr(qn, '.') : NULL;
+    if (!last) {
+        return res;
+    }
+    size_t owner_len = (size_t)(last - qn);
+    size_t name_len = strlen(last + SKIP_ONE);
+    char owner[CBM_SZ_1K];
+    if (owner_len <= name_len || owner_len >= sizeof(owner) || qn[owner_len - name_len - 1] != '.' ||
+        strncmp(last - name_len, last + SKIP_ONE, name_len) != 0) {
+        return res;
+    }
+    memcpy(owner, qn, owner_len);
+    owner[owner_len] = '\0';
+    const char *key = cbm_ht_get_key(r->exact, owner);
+    const char *label = key ? cbm_registry_label_of(r, key) : NULL;
+    if (label && strcmp(label, "Class") == 0) {
+        res.qualified_name = key;
+    }
+    return res;
+}
+
 cbm_resolution_t cbm_registry_resolve_ref(const cbm_registry_t *r, const char *ref_name,
                                           const char *module_qn, const char **import_map_keys,
                                           const char **import_map_vals, int import_map_count,
@@ -6931,6 +7011,9 @@ cbm_resolution_t cbm_registry_resolve_ref(const cbm_registry_t *r, const char *r
         res = vb_resolve_folded(r, res, ref_name, module_qn, import_map_keys, import_map_vals,
                                 import_map_count, scope_len, false, CBM_LANG_COUNT, lang,
                                 caller_test);
+    }
+    if (lang == CBM_LANG_CPP || lang == CBM_LANG_CUDA) {
+        res = cpp_ctor_ref_to_class(r, res);
     }
     return res;
 }

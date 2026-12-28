@@ -566,6 +566,7 @@ static void build_def_props(char *buf, size_t bufsize, const CBMDefinition *def)
                                 (unsigned long long)def->param_default_mask,
                                 (unsigned)def->selector_param_count);
     }
+    append_json_raw(buf, bufsize, &pos, "file_local", def->is_file_local ? "true" : NULL);
     append_json_string(buf, bufsize, &pos, "call_selector", def->call_selector);
     append_json_string(buf, bufsize, &pos, "docstring", def->docstring);
     /* The buffer is sized for every field below (pp_props_buf), so none can be
@@ -1859,6 +1860,9 @@ static int register_and_link_def(cbm_pipeline_ctx_t *ctx, const CBMDefinition *d
                            cbm_registry_test_double_path(def_rel);
             cbm_registry_add_lang_in_module(ctx->registry, def->name, def->qualified_name,
                                             def->label, lang, module_prefix_len, is_test);
+            if (def->is_file_local) {
+                cbm_registry_set_file_local(ctx->registry, def->qualified_name);
+            }
             cbm_registry_note_stem_owner(ctx->registry, def->qualified_name, ctx->project_name,
                                          def_rel, lang);
         }

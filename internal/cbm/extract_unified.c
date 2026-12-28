@@ -1521,6 +1521,7 @@ static const char *compute_class_qn(CBMExtractCtx *ctx, TSNode node, const WalkS
     if (!name || !name[0]) {
         return NULL;
     }
+    name = (char *)cbm_dotted_scope_name(ctx->arena, name_node, name);
     /* Rust: the impl's type text carries its generic arguments (`impl<T> Gen<T>`,
      * `impl<'a> Parser<'a>`), which the def side strips before naming the type
      * (extract_defs.c extract_rust_impl: `Buffer<T>` -> `Buffer`). Strip them the

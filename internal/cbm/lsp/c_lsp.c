@@ -6313,7 +6313,8 @@ static void c_process_namespace(CLSPContext *ctx, TSNode ns_node) {
 
     TSNode name_node = ts_node_child_by_field_name(ns_node, "name", 4);
     if (!ts_node_is_null(name_node)) {
-        char *ns_name = c_node_text(ctx, name_node);
+        const char *ns_name =
+            cbm_dotted_scope_name(ctx->arena, name_node, c_node_text(ctx, name_node));
         if (ns_name) {
             if (saved_ns) {
                 ctx->current_namespace = cbm_arena_sprintf(ctx->arena, "%s.%s", saved_ns, ns_name);
