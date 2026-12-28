@@ -6576,6 +6576,31 @@ cbm_resolution_t cbm_registry_resolve_base(const cbm_registry_t *r, const char *
                                 import_map_count, true, lang);
 }
 
+/* A C++ constructor has no name of its own: a reference that lands on
+ * `T.T` names the class T. */
+static cbm_resolution_t cpp_ctor_ref_to_class(const cbm_registry_t *r, cbm_resolution_t res) {
+    const char *qn = res.qualified_name;
+    const char *last = qn ? strrchr(qn, '.') : NULL;
+    if (!last) {
+        return res;
+    }
+    size_t owner_len = (size_t)(last - qn);
+    size_t name_len = strlen(last + SKIP_ONE);
+    char owner[CBM_SZ_1K];
+    if (owner_len <= name_len || owner_len >= sizeof(owner) || qn[owner_len - name_len - 1] != '.' ||
+        strncmp(last - name_len, last + SKIP_ONE, name_len) != 0) {
+        return res;
+    }
+    memcpy(owner, qn, owner_len);
+    owner[owner_len] = '\0';
+    const char *key = cbm_ht_get_key(r->exact, owner);
+    const char *label = key ? cbm_registry_label_of(r, key) : NULL;
+    if (label && strcmp(label, "Class") == 0) {
+        res.qualified_name = key;
+    }
+    return res;
+}
+
 cbm_resolution_t cbm_registry_resolve_ref(const cbm_registry_t *r, const char *ref_name,
                                           const char *module_qn, const char **import_map_keys,
                                           const char **import_map_vals, int import_map_count,
@@ -6588,6 +6613,9 @@ cbm_resolution_t cbm_registry_resolve_ref(const cbm_registry_t *r, const char *r
         res = vb_resolve_folded(r, res, ref_name, module_qn, import_map_keys, import_map_vals,
                                 import_map_count, scope_len, false, CBM_LANG_COUNT, lang,
                                 caller_test);
+    }
+    if (lang == CBM_LANG_CPP || lang == CBM_LANG_CUDA) {
+        res = cpp_ctor_ref_to_class(r, res);
     }
     return res;
 }

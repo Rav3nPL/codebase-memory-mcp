@@ -2733,6 +2733,13 @@ static void record_lexical_binding(CBMExtractCtx *ctx, WalkState *state, TSNode 
     TSNode class_declaration =
         declared_class_name_owner(node, spec, dart_climb_cursor(ctx, state, node));
 
+    /* C/C++: a tag name declares a type, not a value that could shadow it. */
+    if ((ctx->language == CBM_LANG_C || ctx->language == CBM_LANG_CPP ||
+         ctx->language == CBM_LANG_CUDA) &&
+        !ts_node_is_null(class_declaration)) {
+        return;
+    }
+
     CBMPythonDirectiveKind scope_directive =
         ctx->language == CBM_LANG_PYTHON ? python_scope_directive_kind(ctx, state, node) : 0;
     if (scope_directive) {

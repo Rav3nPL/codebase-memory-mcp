@@ -43910,6 +43910,86 @@ TEST(pipeline_cpp_temporary_object_calls_reach_the_namespaced_method) {
     PASS();
 }
 
+/* Edges of `edge_type` from `source_name` into a `label` node `target_name`. */
+static int edges_onto_label(cbm_store_t *s, const char *project, const char *edge_type,
+                            const char *source_name, const char *target_name, const char *label) {
+    cbm_edge_t *edges = NULL;
+    int edge_count = 0;
+    if (cbm_store_find_edges_by_type(s, project, edge_type, &edges, &edge_count) != CBM_STORE_OK) {
+        return -1;
+    }
+    int matches = 0;
+    for (int i = 0; i < edge_count; i++) {
+        cbm_node_t source = {0};
+        cbm_node_t target = {0};
+        if (cbm_store_find_node_by_id(s, edges[i].source_id, &source) == CBM_STORE_OK &&
+            cbm_store_find_node_by_id(s, edges[i].target_id, &target) == CBM_STORE_OK &&
+            source.name && target.name && target.label && strcmp(source.name, source_name) == 0 &&
+            strcmp(target.name, target_name) == 0 && strcmp(target.label, label) == 0) {
+            matches++;
+        }
+        cbm_node_free_fields(&source);
+        cbm_node_free_fields(&target);
+    }
+    if (edges) {
+        cbm_store_free_edges(edges, edge_count);
+    }
+    return matches;
+}
+
+TEST(pipeline_cpp_class_used_as_a_type_gets_usage_on_the_class) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_cpp_type_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+    const char *files[][2] = {
+        {"table.h", "class Table { public: Table() : n(0) {} int n; };\n"},
+        {"use.cpp", "#include <memory>\n"
+                    "#include \"table.h\"\n"
+                    "struct Plan { int k; };\n"
+                    "Plan plan_returned() { return {}; }\n"
+                    "void plan_local() { Plan p; (void)p; }\n"
+                    "void plan_shared() { auto p = std::make_shared<Plan>(); (void)p; }\n"
+                    "void table_param(Table& t) { (void)t; }\n"
+                    "void table_new() { auto p = new Table(); (void)p; }\n"},
+    };
+    bool written = true;
+    for (size_t i = 0; written && i < sizeof(files) / sizeof(files[0]); i++) {
+        written = th_write_file(TH_PATH(tmp, files[i][0]), files[i][1]) == 0;
+    }
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/types.db", tmp);
+    cbm_pipeline_t *pipeline = written ? cbm_pipeline_new(tmp, db_path, CBM_MODE_FULL) : NULL;
+    int run_rc = pipeline ? cbm_pipeline_run(pipeline) : -1;
+    cbm_store_t *store = run_rc == 0 ? cbm_store_open_path(db_path) : NULL;
+    int returned = -1, local = -1, shared = -1, param = -1, on_ctor = -1, made = -1, called = -1;
+    if (store) {
+        const char *project = cbm_pipeline_project_name(pipeline);
+        returned = edges_onto_label(store, project, "USAGE", "plan_returned", "Plan", "Class");
+        local = edges_onto_label(store, project, "USAGE", "plan_local", "Plan", "Class");
+        shared = edges_onto_label(store, project, "USAGE", "plan_shared", "Plan", "Class");
+        param = edges_onto_label(store, project, "USAGE", "table_param", "Table", "Class");
+        on_ctor = edges_onto_label(store, project, "USAGE", "table_param", "Table", "Method");
+        made = named_edge_count(store, project, "CALLS", "table_new", "Table");
+        called = named_edge_count(store, project, "CALLS", "table_param", "Table");
+        cbm_store_close(store);
+    }
+    if (pipeline) {
+        cbm_pipeline_free(pipeline);
+    }
+    th_rmtree(tmp);
+    ASSERT_EQ(run_rc, 0);
+    ASSERT_EQ(returned, 1);
+    ASSERT_EQ(local, 1);
+    ASSERT_EQ(shared, 1);
+    ASSERT_EQ(param, 1);
+    ASSERT_EQ(on_ctor, 0);
+    ASSERT_EQ(made, 1);
+    ASSERT_EQ(called, 0);
+    PASS();
+}
+
 TEST(registry_receiver_chain_keeps_keyword_scope_roots_outside_c_family) {
     cbm_registry_t *reg = cbm_registry_new();
     cbm_registry_add(reg, "helper", "proj.util.helper", "Function", false);
@@ -54754,6 +54834,7 @@ SUITE(pipeline_d) {
     RUN_TEST(pipeline_cpp_out_of_line_method_outside_header_folder_filter_issue3476);
     RUN_TEST(pipeline_cpp_qualifier_and_internal_linkage_pick_the_callee);
     RUN_TEST(pipeline_cpp_temporary_object_calls_reach_the_namespaced_method);
+    RUN_TEST(pipeline_cpp_class_used_as_a_type_gets_usage_on_the_class);
     RUN_TEST(pipeline_cpp_out_of_line_method_outside_header_folder_seq_par_issue3476);
     RUN_TEST(pipeline_cpp_out_of_line_incremental_and_same_named_class_parity_issue3476);
     RUN_TEST(pipeline_call_reference_sequential_parallel_edge_set_parity);
