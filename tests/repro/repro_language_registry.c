@@ -227,6 +227,7 @@ static const LanguageCapabilityEntry LANGUAGE_CAPABILITIES[CBM_LANG_COUNT] = {
     CALL_WITH_REFERENCE_VOCAB(VISUALBASIC),
     CALL_WITH_REFERENCE_VOCAB(ST),
     CALL_WITH_REFERENCE_VOCAB(VB6),
+    DOCUMENT(LATEX),
 };
 
 #undef CALL_WITH_REFERENCE_VOCAB
@@ -320,7 +321,7 @@ TEST(repro_language_capability_ledger_covers_every_enum) {
     if (counts[CAP_CALL_WITH_REFERENCE_VOCAB] != 91 ||
         counts[CAP_CALL_WITHOUT_REFERENCE_VOCAB] != 27 || counts[CAP_NO_CALL] != 50 ||
         counts[CAP_TRANSFORM_ONLY] != 1 || counts[CAP_UNSUPPORTED] != 1 ||
-        counts[CAP_DOCUMENT] != 3) {
+        counts[CAP_DOCUMENT] != 4) {
         fprintf(stderr,
                 "  [language-registry] invariant=capability_partition call_ref_vocab=%d ref_gap=%d "
                 "no_call=%d transform_only=%d unsupported=%d document=%d\n",
@@ -340,7 +341,7 @@ TEST(repro_call_argument_matrices_equal_call_capability_ledger) {
         EXPECTED_MATRIX_B_ROWS = 52,
         EXPECTED_CALL_CAPABLE_LANGUAGES = 118,
         EXPECTED_NON_CALL_LANGUAGES =
-            55, /* 50 no-call + transform-only + unsupported + PDF, AsciiDoc, Diagram */
+            56, /* 50 no-call + transform-only + unsupported + PDF, AsciiDoc, Diagram, LaTeX */
         EXPECTED_NON_CALL_DOMAIN_CONTROLS = 2,
     };
     CBMLanguage matrix_a_ids[CBM_LANG_COUNT];

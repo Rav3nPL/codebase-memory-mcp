@@ -149,6 +149,14 @@
     X(CBM_DOCLINK_ADOC_ATTRIBUTE, CBM_LANG_ASCIIDOC, "attribute", false, false, "MENTIONS")      \
     X(CBM_DOCLINK_ADOC_CODE_PATH, CBM_LANG_ASCIIDOC, "code_path", false, false, "MENTIONS")      \
     X(CBM_DOCLINK_ADOC_CODE_NAME, CBM_LANG_ASCIIDOC, "code_name", false, false, "MENTIONS")      \
+    /* latex (doc_tex.c): includes, packages, bibliography, listings, refs, inline code */       \
+    X(CBM_DOCLINK_TEX_INCLUDE, CBM_LANG_LATEX, "include", false, true, "MENTIONS")               \
+    X(CBM_DOCLINK_TEX_PACKAGE, CBM_LANG_LATEX, "package", false, true, "MENTIONS")               \
+    X(CBM_DOCLINK_TEX_BIB, CBM_LANG_LATEX, "bib", false, true, "MENTIONS")                       \
+    X(CBM_DOCLINK_TEX_LISTING, CBM_LANG_LATEX, "listing", false, true, "MENTIONS")               \
+    X(CBM_DOCLINK_TEX_REF, CBM_LANG_LATEX, "ref", false, true, "MENTIONS")                       \
+    X(CBM_DOCLINK_TEX_CODE_PATH, CBM_LANG_LATEX, "code_path", false, true, "MENTIONS")           \
+    X(CBM_DOCLINK_TEX_CODE_NAME, CBM_LANG_LATEX, "code_name", false, true, "MENTIONS")           \
     /* diagrams (diagram.c): an element's explicit link (or a PlantUML !include),  */            \
     /* read as a Markdown link; held until their held-out audit passes             */            \
     X(CBM_DOCLINK_DG_MERMAID_CLICK, CBM_LANG_MERMAID, "mermaid_click", false, false, "MENTIONS") \
@@ -439,6 +447,17 @@ const char *cbm_doclink_antora_scan_scope(CBMExtractCtx *ctx);
 
 /* The Antora scope blob starts with this tag line. */
 #define CBM_DOCLINK_ADOC_SCOPE_TAG "ad1"
+
+/* ── LaTeX / TeX (doc_tex.c) ───────────────────────────────────────── */
+
+/* LaTeX / TeX documents: a Section per heading (\part..\subparagraph) and
+ * references (\input, \include, \import, \verbatiminput, \usepackage,
+ * \bibliography, \addbibresource, \lstinputlisting, \ref/\cref/\crefrange/\hyperref,
+ * \texttt, \verb) as doc-link tokens. Runs instead of a grammar for CBM_LANG_LATEX. */
+void cbm_tex_extract_document(CBMExtractCtx *ctx);
+
+/* The LaTeX scope blob (defined \label{...} targets) starts with this tag line. */
+#define CBM_DOCLINK_TEX_SCOPE_TAG "tx1"
 
 /* PDF documents (doc_pdf.c): a Section per page (name "page N", the page's
  * text as docstring, property page) and the pages' structural code mentions

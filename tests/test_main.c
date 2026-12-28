@@ -1637,6 +1637,7 @@ extern void suite_doc_links_md(void);
 extern void suite_doc_links_pdf(void);
 extern void suite_doc_links_rst(void);
 extern void suite_doc_links_adoc(void);
+extern void suite_doc_links_tex(void);
 extern void suite_doc_mentions_go(void);
 extern void suite_doc_mentions_jvm(void);
 extern void suite_doc_mentions_rs(void);
@@ -2609,6 +2610,7 @@ int main(int argc, char **argv) {
     RUN_SELECTED_SUITE(doc_links_pdf);
     RUN_SELECTED_SUITE(doc_links_rst);
     RUN_SELECTED_SUITE(doc_links_adoc);
+    RUN_SELECTED_SUITE(doc_links_tex);
     RUN_SELECTED_SUITE(doc_mentions_go);
     RUN_SELECTED_SUITE(doc_mentions_jvm);
     RUN_SELECTED_SUITE(doc_mentions_rs);

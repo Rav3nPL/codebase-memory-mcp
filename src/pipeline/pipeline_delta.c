@@ -1578,6 +1578,11 @@ int64_t cbm_delta_preseed(cbm_store_t *store, const char *project, cbm_gbuf_t *g
      *
      * And the type of a Go field that may hold an HTTP handler: a re-resolved
      * route finds its handler by it (go_handler_field). */
+     *
+     * And LaTeX Section nodes (.tex/.ltx/.sty): cross-file `\ref{label}`
+     * targets an unchanged file's Section by qualified name (doc_links_tex.c),
+     * so closure repair needs those Section proxies resident (zero rows loaded
+     * for repos without LaTeX). */
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(
             db,
@@ -1637,8 +1642,10 @@ int64_t cbm_delta_preseed(cbm_store_t *store, const char *project, cbm_gbuf_t *g
             " WHEN instr(properties, '\"" CBM_PROP_BASES_UNREAD "\"') > 0"
             " THEN '\"" CBM_PROP_BASES_UNREAD "\":\"true\"' END"
             " FROM nodes"
-            " WHERE project = ?1 AND label NOT IN"
+            " WHERE project = ?1 AND (label NOT IN"
             " ('Macro','Comment','Section','Branch','Commit','Tag')"
+            " OR (label = 'Section' AND (file_path LIKE '%.tex' OR file_path LIKE '%.ltx'"
+            " OR file_path LIKE '%.sty')))"
             " ORDER BY id",
             CBM_NOT_FOUND, &stmt, NULL) != SQLITE_OK) {
         return -1;
