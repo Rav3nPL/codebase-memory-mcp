@@ -1577,7 +1577,7 @@ int64_t cbm_delta_preseed(cbm_store_t *store, const char *project, cbm_gbuf_t *g
      * file's methods get their HANDLES by it (create_grpc_handles).
      *
      * And the type of a Go field that may hold an HTTP handler: a re-resolved
-     * route finds its handler by it (go_handler_field). */
+     * route finds its handler by it (go_handler_field).
      *
      * And LaTeX Section nodes (.tex/.ltx/.sty): cross-file `\ref{label}`
      * targets an unchanged file's Section by qualified name (doc_links_tex.c),
