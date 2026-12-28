@@ -43867,6 +43867,49 @@ TEST(pipeline_cpp_qualifier_and_internal_linkage_pick_the_callee) {
     PASS();
 }
 
+TEST(pipeline_cpp_temporary_object_calls_reach_the_namespaced_method) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_cpp_temp_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+    const char *files[][2] = {
+        {"codec.h", "namespace acme {\n"
+                    "struct Codec final { int brace() const; int paren() const; };\n"
+                    "}\n"},
+        {"codec.cpp", "#include \"codec.h\"\n"
+                      "namespace acme {\n"
+                      "namespace {\n"
+                      "constexpr int kOne = 1;\n"
+                      "}\n"
+                      "int Codec::brace() const { return kOne; }\n"
+                      "int Codec::paren() const { return kOne; }\n"
+                      "}\n"},
+        {"use.cpp", "#include \"codec.h\"\n"
+                    "namespace acme {\n"
+                    "int use_brace() { return Codec{}.brace(); }\n"
+                    "int use_paren() { return Codec().paren(); }\n"
+                    "}\n"},
+    };
+    bool written = true;
+    for (size_t i = 0; written && i < sizeof(files) / sizeof(files[0]); i++) {
+        written = th_write_file(TH_PATH(tmp, files[i][0]), files[i][1]) == 0;
+    }
+    NamedEdgeObservation brace = {.run_rc = -1, .edge_count = -1};
+    NamedEdgeObservation paren = {.run_rc = -1, .edge_count = -1};
+    if (written) {
+        brace = observe_named_edge(tmp, "temp-brace.db", "CALLS", "use_brace", "brace");
+        paren = observe_named_edge(tmp, "temp-paren.db", "CALLS", "use_paren", "paren");
+    }
+    th_rmtree(tmp);
+    ASSERT_TRUE(written);
+    ASSERT_EQ(brace.run_rc, 0);
+    ASSERT_EQ(brace.edge_count, 1);
+    ASSERT_EQ(paren.run_rc, 0);
+    ASSERT_EQ(paren.edge_count, 1);
+    PASS();
+}
+
 TEST(registry_receiver_chain_keeps_keyword_scope_roots_outside_c_family) {
     cbm_registry_t *reg = cbm_registry_new();
     cbm_registry_add(reg, "helper", "proj.util.helper", "Function", false);
@@ -54710,6 +54753,7 @@ SUITE(pipeline_d) {
     RUN_TEST(pipeline_rust_self_target_delegation_and_recursion_seq_par);
     RUN_TEST(pipeline_cpp_out_of_line_method_outside_header_folder_filter_issue3476);
     RUN_TEST(pipeline_cpp_qualifier_and_internal_linkage_pick_the_callee);
+    RUN_TEST(pipeline_cpp_temporary_object_calls_reach_the_namespaced_method);
     RUN_TEST(pipeline_cpp_out_of_line_method_outside_header_folder_seq_par_issue3476);
     RUN_TEST(pipeline_cpp_out_of_line_incremental_and_same_named_class_parity_issue3476);
     RUN_TEST(pipeline_call_reference_sequential_parallel_edge_set_parity);
