@@ -8,6 +8,7 @@
 #include "foundation/log.h"      // cbm_log_error -- walker stack allocation failure
 #include "foundation/mem_core.h" // cbm_alloc/cbm_realloc/cbm_free -- walker stacks
 #include <stdlib.h>              // calloc/free for the symbol-set cache
+#include <ctype.h>
 
 enum {
     MIN_ROUTE_LEN = 3,
@@ -1161,6 +1162,27 @@ bool cbm_kind_in_set(TSNode node, const char **types) {
     return kind_in_set_strcmp(node, (const char *const *)types);
 }
 
+const char *cbm_dotted_scope_name(CBMArena *a, TSNode name_node, const char *name) {
+    if (!name || strcmp(ts_node_type(name_node), "nested_namespace_specifier") != 0) {
+        return name;
+    }
+    char *out = cbm_arena_strdup(a, name);
+    if (!out) {
+        return name;
+    }
+    char *w = out;
+    for (const char *s = name; *s; s++) {
+        if (s[0] == ':' && s[1] == ':') {
+            *w++ = '.';
+            s++;
+        } else if (!isspace((unsigned char)*s)) {
+            *w++ = *s;
+        }
+    }
+    *w = '\0';
+    return out;
+}
+
 bool cbm_is_namespace_scope_kind(CBMLanguage lang, const char *kind) {
     if (!kind) {
         return false;
@@ -2261,7 +2283,8 @@ const char *cbm_enclosing_func_qn(CBMArena *a, TSNode node, CBMLanguage lang, co
             if (ts_node_is_null(class_name)) {
                 continue;
             }
-            const char *cname = cbm_node_text(a, class_name, source);
+            const char *cname =
+                cbm_dotted_scope_name(a, class_name, cbm_node_text(a, class_name, source));
             if (!cname || !cname[0]) {
                 continue;
             }

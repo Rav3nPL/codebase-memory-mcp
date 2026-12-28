@@ -43775,6 +43775,98 @@ TEST(pipeline_cpp_macro_hidden_namespace_call_keeps_its_edge) {
     PASS();
 }
 
+/* CALLS edges from `source_name` into a node of file `target_file`. */
+static int calls_into_file(cbm_store_t *s, const char *project, const char *source_name,
+                           const char *target_file) {
+    cbm_edge_t *edges = NULL;
+    int edge_count = 0;
+    if (cbm_store_find_edges_by_type(s, project, "CALLS", &edges, &edge_count) != CBM_STORE_OK) {
+        return -1;
+    }
+    int matches = 0;
+    for (int i = 0; i < edge_count; i++) {
+        cbm_node_t source = {0};
+        cbm_node_t target = {0};
+        if (cbm_store_find_node_by_id(s, edges[i].source_id, &source) == CBM_STORE_OK &&
+            cbm_store_find_node_by_id(s, edges[i].target_id, &target) == CBM_STORE_OK &&
+            source.name && target.file_path && strcmp(source.name, source_name) == 0 &&
+            strcmp(target.file_path, target_file) == 0) {
+            matches++;
+        }
+        cbm_node_free_fields(&source);
+        cbm_node_free_fields(&target);
+    }
+    if (edges) {
+        cbm_store_free_edges(edges, edge_count);
+    }
+    return matches;
+}
+
+TEST(pipeline_cpp_qualifier_and_internal_linkage_pick_the_callee) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_cpp_linkage_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+    const char *files[][2] = {
+        {"put.h", "namespace acme::wire::detail {\n"
+                  "inline void put_num(int v) { (void)v; }\n"
+                  "}\n"},
+        {"all.h", "#include \"put.h\"\n"},
+        {"log.cpp", "namespace acme::log {\n"
+                    "void put_num(int v) { (void)v; }\n"
+                    "}\n"},
+        {"store.cpp", "namespace acme {\n"
+                      "namespace {\n"
+                      "void put_num(int v) { (void)v; }\n"
+                      "}\n"
+                      "static void put_tag(int v) { (void)v; }\n"
+                      "void keep_local() { put_num(1); put_tag(1); }\n"
+                      "}\n"},
+        {"session.h", "#include \"all.h\"\n"
+                      "namespace acme {\n"
+                      "inline void send_full() { wire::detail::put_num(2); }\n"
+                      "}\n"},
+        {"policy.h", "#include \"all.h\"\n"
+                     "namespace acme::wire {\n"
+                     "inline void send_partial() { detail::put_num(3); }\n"
+                     "}\n"},
+        {"stray.cpp", "namespace acme {\n"
+                      "void stray() { put_tag(4); }\n"
+                      "}\n"},
+    };
+    bool written = true;
+    for (size_t i = 0; written && i < sizeof(files) / sizeof(files[0]); i++) {
+        written = th_write_file(TH_PATH(tmp, files[i][0]), files[i][1]) == 0;
+    }
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/linkage.db", tmp);
+    cbm_pipeline_t *pipeline = written ? cbm_pipeline_new(tmp, db_path, CBM_MODE_FULL) : NULL;
+    int run_rc = pipeline ? cbm_pipeline_run(pipeline) : -1;
+    cbm_store_t *store = run_rc == 0 ? cbm_store_open_path(db_path) : NULL;
+    int full = -1, partial = -1, full_wrong = -1, local = -1, stray = -1;
+    if (store) {
+        const char *project = cbm_pipeline_project_name(pipeline);
+        full = calls_into_file(store, project, "send_full", "put.h");
+        full_wrong = calls_into_file(store, project, "send_full", "store.cpp");
+        partial = calls_into_file(store, project, "send_partial", "put.h");
+        local = calls_into_file(store, project, "keep_local", "store.cpp");
+        stray = calls_into_file(store, project, "stray", "store.cpp");
+        cbm_store_close(store);
+    }
+    if (pipeline) {
+        cbm_pipeline_free(pipeline);
+    }
+    th_rmtree(tmp);
+    ASSERT_EQ(run_rc, 0);
+    ASSERT_EQ(full, 1);
+    ASSERT_EQ(full_wrong, 0);
+    ASSERT_EQ(partial, 1);
+    ASSERT_EQ(local, 2);
+    ASSERT_EQ(stray, 0);
+    PASS();
+}
+
 TEST(registry_receiver_chain_keeps_keyword_scope_roots_outside_c_family) {
     cbm_registry_t *reg = cbm_registry_new();
     cbm_registry_add(reg, "helper", "proj.util.helper", "Function", false);
@@ -54617,6 +54709,7 @@ SUITE(pipeline_d) {
     RUN_TEST(pipeline_self_target_overload_no_namesake_edge_seq_par);
     RUN_TEST(pipeline_rust_self_target_delegation_and_recursion_seq_par);
     RUN_TEST(pipeline_cpp_out_of_line_method_outside_header_folder_filter_issue3476);
+    RUN_TEST(pipeline_cpp_qualifier_and_internal_linkage_pick_the_callee);
     RUN_TEST(pipeline_cpp_out_of_line_method_outside_header_folder_seq_par_issue3476);
     RUN_TEST(pipeline_cpp_out_of_line_incremental_and_same_named_class_parity_issue3476);
     RUN_TEST(pipeline_call_reference_sequential_parallel_edge_set_parity);
