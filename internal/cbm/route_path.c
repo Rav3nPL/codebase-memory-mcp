@@ -44,6 +44,9 @@ const char *cbm_route_canon_path(const char *in, char *out, size_t out_sz) {
     size_t i = 0;
     while (in[i] != '\0' && oi < last) {
         char c = in[i];
+        if (c == '?' || c == '#') {
+            break;
+        }
         bool at_seg_start = (oi == 0) || (out[oi - 1] == '/');
         bool is_param = false;
 
