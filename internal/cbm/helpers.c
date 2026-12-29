@@ -220,8 +220,21 @@ static const char *generic_keywords[] = {
     "enum",     "interface", "trait",     "impl",   "import", "export",    "package", "module",
     "use",      "require",   "include",   "new",    "delete", "this",      "self",    "super",
     "public",   "private",   "protected", "static", "const",  "var",       "let",     "function",
-    "def",      "fn",        "func",      "fun",    "proc",   "sub",       "method",  "async",
-    "await",    "yield",     NULL};
+    "async",    "await",     "yield",     NULL};
+
+/* Solidity reserved keywords. Omits callable builtins (`require`, `assert`,
+ * `revert`) and ordinary identifier names (`sub`, `add`, `mul`, `div`). */
+static const char *solidity_keywords[] = {
+    "true",     "false",    "if",        "else",        "for",      "while",    "do",
+    "break",    "continue", "return",    "try",         "catch",    "throw",    "new",
+    "delete",   "this",     "super",     "contract",    "interface", "library", "abstract",
+    "struct",   "enum",     "event",     "error",       "modifier", "function", "constructor",
+    "fallback", "receive",  "import",    "pragma",      "using",    "is",       "as",
+    "public",   "private",  "internal",  "external",    "pure",     "view",     "payable",
+    "virtual",  "override", "constant",  "immutable",   "memory",   "storage",  "calldata",
+    "mapping",  "emit",     "unchecked", "assembly",    "returns",  "type",     "bool",
+    "address",  "string",   "bytes",     "byte",        "var",      "let",      "switch",
+    "case",     "default",  "leave",     NULL};
 
 /* Puppet reserves control-flow words but NOT `include`/`require`/`contain`,
  * which are ordinary built-in functions invoked as calls. Using the generic
@@ -736,6 +749,9 @@ bool cbm_is_keyword(const char *name, CBMLanguage lang) {
         break;
     case CBM_LANG_KOTLIN:
         keywords = kotlin_keywords;
+        break;
+    case CBM_LANG_SOLIDITY:
+        keywords = solidity_keywords;
         break;
     case CBM_LANG_PUPPET:
         keywords = puppet_keywords;
@@ -1398,6 +1414,24 @@ static bool is_member_access_node(const char *kind) {
     return false;
 }
 
+/* Case labels paired with a switch/match/select container in branching_types.
+ * Languages whose sole switch node is named "case_statement" (e.g. Bash, ST,
+ * Verilog, Pascal, Ada, VHDL, PL/SQL) omit "switch_statement", so gating
+ * "case_statement" on has_switch_stmt preserves their +1 switch score. */
+static bool is_switch_case_label(const char *kind, bool has_switch_stmt) {
+    if (strcmp(kind, "case_statement") == 0) {
+        return has_switch_stmt;
+    }
+    return strcmp(kind, "case_switch_label") == 0 || strcmp(kind, "switch_case") == 0 ||
+           strcmp(kind, "switch_default") == 0 ||
+           strcmp(kind, "switch_block_statement_group") == 0 ||
+           strcmp(kind, "expression_case") == 0 || strcmp(kind, "type_case") == 0 ||
+           strcmp(kind, "communication_case") == 0 || strcmp(kind, "default_case") == 0 ||
+           strcmp(kind, "match_arm") == 0 || strcmp(kind, "case_clause") == 0 ||
+           strcmp(kind, "when_entry") == 0 || strcmp(kind, "when") == 0 ||
+           strcmp(kind, "match_case") == 0;
+}
+
 // One traversal computing cyclomatic + cognitive + loop-nesting + access-depth
 // metrics. Each frame carries its branch-, loop- and access-nesting depth so
 // every metric (cognitive Campbell penalty, loop_depth polynomial-degree proxy,
@@ -1410,6 +1444,13 @@ void cbm_compute_complexity(TSNode node, const char **branching_types, cbm_compl
     out->max_access_depth = 0;
     if (!branching_types) {
         return;
+    }
+    bool has_switch_stmt = false;
+    for (const char **t = branching_types; *t; t++) {
+        if (strcmp(*t, "switch_statement") == 0) {
+            has_switch_stmt = true;
+            break;
+        }
     }
     struct cx_frame {
         TSNode node;
@@ -1449,8 +1490,10 @@ void cbm_compute_complexity(TSNode node, const char **branching_types, cbm_compl
         }
         if (is_branch) {
             out->cyclomatic++;
-            out->cognitive += 1 + f.bdepth; /* +1 plus nesting penalty (Campbell) */
-            child_b = f.bdepth + 1;
+            if (!is_switch_case_label(kind, has_switch_stmt)) {
+                out->cognitive += 1 + f.bdepth; /* +1 plus nesting penalty (Campbell) */
+                child_b = f.bdepth + 1;
+            }
         }
         /* Only *named* nodes count as loops. In many grammars (Go, C, …) the
          * loop's `for`/`while` keyword is an anonymous child token whose node

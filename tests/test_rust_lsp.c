@@ -472,6 +472,41 @@ TEST(rustlsp_vec_macro_list_and_repeat_resolve) {
     PASS();
 }
 
+/* Unknown external/proc macros whose arguments are expression lists resolve
+ * calls inside their token tree without needing an allowlist entry. */
+TEST(rustlsp_unknown_macro_bracket_expr_calls_resolve) {
+    CBMFileResult *r = extract_rust("fn build_row(x: i32) -> i32 { x }\n"
+                                    "fn make_popup(app: i32) -> i32 { app }\n"
+                                    "fn view(x: i32, app: i32) {\n"
+                                    "    let _c = column![build_row(x)];\n"
+                                    "    let _s = stack![0, make_popup(app)];\n"
+                                    "}\n");
+    ASSERT_NOT_NULL(r);
+    ASSERT_GTE(require_resolved(r, "view", "build_row"), 0);
+    ASSERT_GTE(require_resolved(r, "view", "make_popup"), 0);
+    cbm_free_result(r);
+    PASS();
+}
+
+/* Unknown DSL macros whose token tree contains `=>` syntax (e.g.
+ * `t!("key", {"fee" => format_val(x.max_fee())})`) still resolve valid call
+ * and method-call expressions inside the partial parse tree. */
+TEST(rustlsp_unknown_dsl_macro_fat_arrow_calls_resolve) {
+    CBMFileResult *r = extract_rust("struct Foo;\n"
+                                    "impl Foo {\n"
+                                    "    fn max_fee(&self) -> i32 { 42 }\n"
+                                    "}\n"
+                                    "fn format_val(v: i32) -> i32 { v }\n"
+                                    "fn render(x: &Foo) {\n"
+                                    "    let _m = t!(\"key\", {\"fee\" => format_val(x.max_fee())});\n"
+                                    "}\n");
+    ASSERT_NOT_NULL(r);
+    ASSERT_GTE(require_resolved(r, "render", "format_val"), 0);
+    ASSERT_GTE(require_resolved(r, "render", "Foo.max_fee"), 0);
+    cbm_free_result(r);
+    PASS();
+}
+
 TEST(rustlsp_format_returns_string) {
     CBMFileResult *r = extract_rust(
         "fn shout() -> String {\n"
@@ -8299,4 +8334,8 @@ void suite_rust_lsp(void) {
 
     /* FOLLOWUP B: eval-step hardening */
     RUN_TEST(rustlsp_followup_b_pathological_no_hang);
+
+    /* Unknown/external and DSL macro argument call resolution */
+    RUN_TEST(rustlsp_unknown_macro_bracket_expr_calls_resolve);
+    RUN_TEST(rustlsp_unknown_dsl_macro_fat_arrow_calls_resolve);
 }

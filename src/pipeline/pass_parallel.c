@@ -727,6 +727,7 @@ typedef struct {
     _Atomic int spill_unavailable; /* store could not open: never retry */
 
     cbm_pkg_entries_t *pkg_entries; /* per-worker manifest arrays (separate allocation) */
+    int *file_line_counts;          /* per-file line counts written once by owning worker */
 
     bool retain_sources;              /* copy source into result->arena for cross-file LSP */
     size_t retain_total_budget_bytes; /* project-wide retention cap (peak-RSS bound) */
@@ -1381,6 +1382,9 @@ static void extract_worker(int worker_id, void *ctx_ptr) {
         /* Export XML uses the same cache slot as every physical file, so its
          * generated classes are composed before entering the common registry
          * and resolution lifecycle. */
+        if (ec->file_line_counts) {
+            ec->file_line_counts[file_idx] = cbm_count_source_lines(source, source_len);
+        }
         CBMIncludeScope include_scope = cbm_pipeline_include_scope(ec->pctx);
         CBMFileResult *result =
             cbm_pipeline_test_force_extract_null(ec->pctx, fi->language) ? NULL
@@ -1689,6 +1693,7 @@ int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *file
     /* Per-worker skip lists (separate allocation; merged into the pipeline in the
      * sequential merge loop below). */
     pp_err_list_t *err_lists = calloc((size_t)worker_count, sizeof(pp_err_list_t));
+    int *file_line_counts = calloc((size_t)file_count, sizeof(int));
 
     /* ObjectScript macro table (NULL when no .inc include files present). */
     CBMMacroTable *pp_macro_table =
@@ -1708,6 +1713,7 @@ int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *file
         .pctx = ctx,
         .slot_state = NULL,
         .pkg_entries = pkg_entries,
+        .file_line_counts = file_line_counts,
         .err_lists = err_lists,
         .retain_sources = resolved_opts.retain_sources,
         .retain_total_budget_bytes = resolved_opts.retain_total_budget_bytes,
@@ -1778,6 +1784,20 @@ int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *file
         }
     }
     CBM_PROF_END_N("parallel_extract", "4_merge_gbufs_seq", t_merge, total_nodes);
+
+    if (file_line_counts) {
+        for (int i = 0; i < file_count; i++) {
+            if (file_line_counts[i] > 0 && files[i].rel_path) {
+                char *file_qn =
+                    cbm_pipeline_fqn_compute(ctx->project_name, files[i].rel_path, "__file__");
+                if (file_qn) {
+                    cbm_gbuf_set_node_end_line(ctx->gbuf, file_qn, file_line_counts[i]);
+                    free(file_qn);
+                }
+            }
+        }
+        free(file_line_counts);
+    }
 
     /* Merge per-worker skip lists into the pipeline (SEQUENTIAL — no lock).
      * Runs unconditionally (not gated on local_gbuf) so a worker whose files all
@@ -3947,6 +3967,34 @@ bool cbm_pipeline_python_module_has_no_method(const cbm_pipeline_lsp_index_t *id
     return on_module;
 }
 
+static bool cpp_std_method_not_found(const CBMResolvedCall *rc) {
+    if (!rc->strategy || strcmp(rc->strategy, "lsp_unresolved") != 0 || !rc->reason ||
+        strcmp(rc->reason, "method_not_found") != 0 || !rc->callee_qn) {
+        return false;
+    }
+    return strncmp(rc->callee_qn, "std.", sizeof("std.") - SKIP_ONE) == 0 ||
+           strstr(rc->callee_qn, ".std.") != NULL;
+}
+
+bool cbm_pipeline_cpp_std_receiver_has_no_method(const cbm_pipeline_lsp_index_t *idx,
+                                                 const CBMResolvedCallArray *arr,
+                                                 const CBMCall *call, const cbm_resolution_t *res) {
+    bool guess = cbm_suppress_weak_member_match(true, true, res->strategy) ||
+                 (res->strategy && strcmp(res->strategy, "same_module") == 0);
+    if (!guess || !idx || !arr || !call->enclosing_func_qn) {
+        return false;
+    }
+    int first = 0;
+    int count = lsp_idx_site_range(idx, call, &first);
+    for (int i = first; i < first + count; i++) {
+        const CBMResolvedCall *rc = &arr->items[idx->site_rows[i].row];
+        if (cpp_std_method_not_found(rc) && strcmp(rc->caller_qn, call->enclosing_func_qn) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The matcher's answer by its scan of every row, where the index may not hold
  * the answer. */
 static const CBMResolvedCall *lsp_idx_scan(const CBMResolvedCallArray *arr, const CBMCall *call,
@@ -4315,7 +4363,7 @@ static void resolve_file_calls(resolve_ctx_t *rc, resolve_worker_state_t *ws, CB
                 cbm_pipeline_c_member_call_resolve(
                     &result->resolved_calls, field_index_ready ? &field_index : NULL, rc->main_gbuf,
                     rc->registry, rc->project_name, call->enclosing_func_qn, call->callee_name,
-                    cbm_c_member_rule_file(lang, rel), &res) != NULL;
+                    lang == CBM_LANG_C, &res) != NULL;
         }
         atomic_fetch_add_explicit(&rc->time_ns_rc_resolve, extract_now_ns() - _rc_t0,
                                   memory_order_relaxed);
@@ -4443,6 +4491,10 @@ static void resolve_file_calls(resolve_ctx_t *rc, resolve_worker_state_t *ws, CB
             (lang == CBM_LANG_PYTHON &&
              cbm_pipeline_python_module_has_no_method(&lsp_index, &result->resolved_calls, call,
                                                       &res, rc->registry)) ||
+            /* MUST match pass_calls.c exactly. */
+            (lang == CBM_LANG_CPP &&
+             cbm_pipeline_cpp_std_receiver_has_no_method(&lsp_index, &result->resolved_calls, call,
+                                                         &res)) ||
             cbm_suppress_external_import_shadow(call->callee_name, res.strategy, &result->imports,
                                                 imp_keys, imp_count, cbm_pipeline_get_pkgmap(),
                                                 cbm_pipeline_get_nsmap()) ||
@@ -4643,7 +4695,7 @@ static void resolve_file_calls(resolve_ctx_t *rc, resolve_worker_state_t *ws, CB
                 target_node = cbm_pipeline_c_member_call_resolve(
                     &result->resolved_calls, field_index_ready ? &field_index : NULL, rc->main_gbuf,
                     rc->registry, rc->project_name, call->enclosing_func_qn, call->callee_name,
-                    cbm_c_member_rule_file(lang, rel), &res);
+                    lang == CBM_LANG_C, &res);
                 if (!target_node || source_node->id == target_node->id) {
                     continue;
                 }

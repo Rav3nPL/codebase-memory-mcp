@@ -805,6 +805,22 @@ bool cbm_perl_is_builtin(const char *name) {
                    sizeof(PERL_BUILTINS[0]), perl_builtin_cmp) != NULL;
 }
 
+/* Solidity global built-ins. MUST stay sorted ASCII-ascending for bsearch. */
+static const char *const SOLIDITY_BUILTINS[] = {
+    "addmod",  "assert",    "blobhash", "blockhash", "ecrecover",    "gasleft", "keccak256",
+    "mulmod",  "payable",   "require",  "revert",    "ripemd160",    "selfdestruct", "sha256",
+    "type",
+};
+
+static bool solidity_is_builtin(const char *name) {
+    if (!name || !name[0]) {
+        return false;
+    }
+    return bsearch(name, SOLIDITY_BUILTINS,
+                   sizeof(SOLIDITY_BUILTINS) / sizeof(SOLIDITY_BUILTINS[0]),
+                   sizeof(SOLIDITY_BUILTINS[0]), perl_builtin_cmp) != NULL;
+}
+
 /* Decide whether a *resolved* Perl call edge is generic-resolver noise that
  * should be suppressed (#476). Returns true only for Perl, only for a builtin
  * invocation or a method call, and only when the registry landed the match via
@@ -2018,7 +2034,7 @@ cbm_field_call_policy_t cbm_call_onto_field_policy_from(
         }
         return CBM_FIELD_CALL_AS_USAGE;
     }
-    if (caller_lang != CBM_LANG_C && caller_lang != CBM_LANG_CPP) {
+    if (caller_lang != CBM_LANG_C && caller_lang != CBM_LANG_CPP && caller_lang != CBM_LANG_CUDA) {
         return CBM_FIELD_CALL_KEEP;
     }
     if (callee_text && (strchr(callee_text, '.') || strstr(callee_text, "->"))) {
@@ -3609,8 +3625,18 @@ static cbm_resolution_t resolve_same_module(const cbm_registry_t *r, const char 
             return (cbm_resolution_t){stored_key, "same_module", CONF_SAME_MODULE, REG_RESOLVED};
     }
     stored_key = same_module_owned(r, module_qn, scope_len, callee_name, index_scope, file_lang);
-    if (!stored_key && suffix && suffix[0])
-        stored_key = same_module_owned(r, module_qn, scope_len, suffix, index_scope, file_lang);
+    if (!stored_key && suffix && suffix[0]) {
+        /* A `::`-qualified callee (`submod::update`, `ns::helper`) names a
+         * different scope unless prefixed with `self::` or `Self::`; skip the
+         * bare-suffix fallback so it falls through to qualified_suffix. */
+        const char *colons = callee_name ? strstr(callee_name, "::") : NULL;
+        bool qualified_scope =
+            colons && colons < suffix &&
+            strncmp(callee_name, "self::", sizeof("self::") - SKIP_ONE) != 0 &&
+            strncmp(callee_name, "Self::", sizeof("Self::") - SKIP_ONE) != 0;
+        if (!qualified_scope)
+            stored_key = same_module_owned(r, module_qn, scope_len, suffix, index_scope, file_lang);
+    }
     if (stored_key)
         return (cbm_resolution_t){stored_key, "same_module", CONF_SAME_MODULE, REG_RESOLVED};
     return empty_result();
@@ -3809,6 +3835,21 @@ static bool cs_type_keyword_root(const char *dotted) {
     return false;
 }
 
+static bool rust_primitive_type_root(const char *dotted) {
+    static const char *const keywords[] = {
+        "bool", "char", "f32", "f64",  "i128", "i16", "i32",   "i64",   "i8",
+        "isize", "str", "u128", "u16", "u32",  "u64", "u8",    "usize",
+    };
+    const char *dot = strchr(dotted, '.');
+    size_t len = dot ? (size_t)(dot - dotted) : strlen(dotted);
+    for (size_t i = 0; i < sizeof(keywords) / sizeof(keywords[0]); i++) {
+        if (strlen(keywords[i]) == len && strncmp(dotted, keywords[i], len) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* A dotted callee whose FIRST segment starts upper-case names a type — URLSession,
  * Calendar, JSONEncoder. That receiver chain is evidence the bare-name scorers
  * throw away, and throwing it away binds Foundation's URLSession.shared.data to
@@ -3911,14 +3952,17 @@ static bool receiver_chain_admits(const cbm_registry_t *r, const char *callee_na
     }
     dotted[w] = '\0';
 
-    const char *chain = scope_qualified && dotted[0] == '.' ? dotted + SKIP_ONE : dotted;
+    const char *chain = dotted[0] == '.' ? dotted + SKIP_ONE : dotted;
     const char *last_dot = strrchr(chain, '.');
     if (!last_dot) {
         return true; /* bare name — no receiver chain to judge */
     }
     bool value_root = (chain[0] < 'A' || chain[0] > 'Z') &&
-                      !(lang == CBM_LANG_CSHARP && cs_type_keyword_root(chain));
-    if (!scope_qualified && value_root) {
+                      !(lang == CBM_LANG_CSHARP && cs_type_keyword_root(chain)) &&
+                      !(lang == CBM_LANG_RUST && rust_primitive_type_root(chain));
+    bool external_scope = c_family && lower_scope && !scope_qualified && !value_access &&
+                          !candidate_in_caller_file && strchr(chain, '.') != last_dot;
+    if (!scope_qualified && value_root && !external_scope) {
         return true; /* lower-case root names a value, not a type */
     }
     /* A name written in capitals with underscores is a constant holding a
@@ -4739,19 +4783,22 @@ static cbm_resolution_t resolve_name_candidates(const cbm_registry_t *r, const q
         }
     }
 
-    /* Strategy 3: unique name, judged by the receiver gate only where it is
-     * whole (gate_scope). */
+    /* Strategy 3: unique name, judged by the receiver gate where it is whole
+     * (gate_scope), and for any language when imports are present and do not
+     * reach the sole candidate (conf 0.38 path). */
     if (arr->count == SKIP_ONE) {
         bool own_file_function = c_family_own_file_function(r, arr->items[0], module_qn, lang);
+        bool unreachable_with_imports =
+            import_vals && import_count > 0 &&
+            !is_import_reachable(arr->items[0], import_vals, import_count, file_lang);
         if (!receiver_chain_admits(r, callee_name, arr->items[0], lang, false, own_file_function) ||
-            (gate == GATE_FULL &&
+            ((gate == GATE_FULL || (unreachable_with_imports && lang != CBM_LANG_SCALA)) &&
              value_receiver_blind(r, arr, callee_name, arr->items[0], module_qn, import_vals,
                                   import_count, lang))) {
             return empty_result();
         }
         double conf = CONF_UNIQUE_NAME;
-        if (import_vals && import_count > 0 &&
-            !is_import_reachable(arr->items[0], import_vals, import_count, file_lang)) {
+        if (unreachable_with_imports) {
             conf *= DEFAULT_CONFIDENCE;
         }
         return (cbm_resolution_t){arr->items[0], "unique_name", conf, REG_RESOLVED};
@@ -4860,6 +4907,10 @@ static cbm_resolution_t resolve_name_lookup(const cbm_registry_t *r, const char 
                                             const char **import_vals, int import_count,
                                             bool skip_members, CBMLanguage lang,
                                             CBMLanguage file_lang, bool caller_test) {
+    if (lang == CBM_LANG_SOLIDITY && !strpbrk(callee_name, ".:") &&
+        solidity_is_builtin(callee_name)) {
+        return empty_result();
+    }
     const char *lookup = simple_name(callee_name);
     const qn_array_t *arr = cbm_ht_get(r->by_name, lookup);
     if (!arr || arr->count == 0) {

@@ -85,6 +85,10 @@ int64_t cbm_gbuf_upsert_node(cbm_gbuf_t *gb, const char *label, const char *name
                              const char *qualified_name, const char *file_path, int start_line,
                              int end_line, const char *properties_json);
 
+/* Set end_line on an existing node by qualified name (no-op if absent).
+ * Leaves properties_json, typed_only, and all indexes untouched. */
+void cbm_gbuf_set_node_end_line(cbm_gbuf_t *gb, const char *qn, int end_line);
+
 /* Find a node by qualified name. Returns NULL if not found. */
 const cbm_gbuf_node_t *cbm_gbuf_find_by_qn(const cbm_gbuf_t *gb, const char *qn);
 

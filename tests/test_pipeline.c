@@ -37285,6 +37285,87 @@ TEST(override_python_through_intermediate_class) {
     PASS();
 }
 
+TEST(override_cpp_crtp_non_virtual_skipped) {
+    /* Non-virtual CRTP methods share names across inheritance without overriding. */
+    const char *cpp = "template <typename D>\n"
+                      "struct BaseLink {\n"
+                      "    void send_now() {}\n"
+                      "};\n\n"
+                      "struct ImplLink : BaseLink<ImplLink> {\n"
+                      "    void send_now() {}\n"
+                      "};\n";
+    if (setup_usages_repo("links.hpp", cpp, NULL, NULL) != 0) {
+        FAIL("failed to create temp dir");
+    }
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/test_cpp_crtp.db", g_usages_tmpdir);
+    cbm_pipeline_t *p = cbm_pipeline_new(g_usages_tmpdir, db_path, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    cbm_store_t *s = cbm_store_open_path(db_path);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+
+    int crtp = count_override_edges(s, project, "ImplLink.send_now", ".BaseLink.send_now");
+    int all = count_override_edges(s, project, "", "");
+
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    teardown_usages_repo();
+
+    ASSERT_EQ(crtp, 0);
+    ASSERT_EQ(all, 0);
+    PASS();
+}
+
+TEST(override_cpp_virtual_emits_edge) {
+    /* Virtual C++ methods emit OVERRIDE for explicit override, final,
+     * implicit override, and inherited virtual grandparent chains. */
+    const char *cpp = "struct VirtBase {\n"
+                      "    virtual void send_now() {}\n"
+                      "};\n\n"
+                      "struct VirtImpl : VirtBase {\n"
+                      "    void send_now() override {}\n"
+                      "};\n\n"
+                      "struct VirtMid : VirtBase {\n"
+                      "    void send_now() {}\n"
+                      "};\n\n"
+                      "struct VirtLeaf : VirtMid {\n"
+                      "    void send_now() {}\n"
+                      "};\n\n"
+                      "struct VirtFinal : VirtBase {\n"
+                      "    void send_now() final {}\n"
+                      "};\n";
+    if (setup_usages_repo("virt.hpp", cpp, NULL, NULL) != 0) {
+        FAIL("failed to create temp dir");
+    }
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/test_cpp_virt.db", g_usages_tmpdir);
+    cbm_pipeline_t *p = cbm_pipeline_new(g_usages_tmpdir, db_path, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    cbm_store_t *s = cbm_store_open_path(db_path);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+
+    int impl_ovr = count_override_edges(s, project, "VirtImpl.send_now", ".VirtBase.send_now");
+    int mid_impl = count_override_edges(s, project, "VirtMid.send_now", ".VirtBase.send_now");
+    int leaf_grand = count_override_edges(s, project, "VirtLeaf.send_now", ".VirtMid.send_now");
+    int final_ovr = count_override_edges(s, project, "VirtFinal.send_now", ".VirtBase.send_now");
+    int all = count_override_edges(s, project, "", "");
+
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    teardown_usages_repo();
+
+    ASSERT_EQ(impl_ovr, 1);
+    ASSERT_EQ(mid_impl, 1);
+    ASSERT_EQ(leaf_grand, 1);
+    ASSERT_EQ(final_ovr, 1);
+    ASSERT_EQ(all, 4);
+    PASS();
+}
+
 TEST(usages_creates_edges) {
     /* Port of TestPassUsagesCreatesEdges.
      * Go source with callback reference → USAGE edge. */
@@ -46765,6 +46846,86 @@ TEST(pipeline_cpp_std_inline_namespace_and_namespaced_object_calls_keep_their_ed
     PASS();
 }
 
+TEST(pipeline_cpp_std_atomic_load_does_not_bind_unrelated_method) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_std_atomic_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+    const char *files[][2] = {
+        {"box.hpp", "template<typename T>\n"
+                    "struct CustomBox {\n"
+                    "    T load() const { return value; }\n"
+                    "    T value;\n"
+                    "};\n"},
+        {"worker.cpp", "#include <atomic>\n"
+                       "#include \"box.hpp\"\n"
+                       "struct State {\n"
+                       "    std::atomic<bool> flag{false};\n"
+                       "};\n"
+                       "bool check_local(std::atomic<int> &up) {\n"
+                       "    return up.load(std::memory_order_relaxed) > 0;\n"
+                       "}\n"
+                       "bool check_member(const State &s) {\n"
+                       "    return s.flag.load(std::memory_order_acquire);\n"
+                       "}\n"},
+    };
+    char tmp_same[256];
+    snprintf(tmp_same, sizeof(tmp_same), "/tmp/cbm_std_atomic_same_XXXXXX");
+    if (!cbm_mkdtemp(tmp_same)) {
+        th_rmtree(tmp);
+        FAIL("tmpdir same");
+    }
+    bool written = true;
+    for (size_t i = 0; written && i < sizeof(files) / sizeof(files[0]); i++) {
+        written = th_write_file(TH_PATH(tmp, files[i][0]), files[i][1]) == 0;
+    }
+    if (written) {
+        written = th_write_file(TH_PATH(tmp_same, "same.cpp"),
+                                "#include <atomic>\n"
+                                "struct LocalBox {\n"
+                                "    int load() const { return 1; }\n"
+                                "};\n"
+                                "struct LocalState {\n"
+                                "    std::atomic<bool> flag{false};\n"
+                                "};\n"
+                                "bool check_same_local(std::atomic<int> &up) {\n"
+                                "    return up.load(std::memory_order_relaxed) > 0;\n"
+                                "}\n"
+                                "bool check_same_member(const LocalState &s) {\n"
+                                "    return s.flag.load(std::memory_order_acquire);\n"
+                                "}\n") == 0;
+    }
+    NamedEdgeObservation local = {.run_rc = -1, .edge_count = -1};
+    NamedEdgeObservation member = {.run_rc = -1, .edge_count = -1};
+    NamedEdgeObservation same_local = {.run_rc = -1, .edge_count = -1};
+    NamedEdgeObservation same_member = {.run_rc = -1, .edge_count = -1};
+    if (written) {
+        local = observe_named_edge(tmp, "std-atomic-local.db", "CALLS", "check_local", "load");
+        member = observe_named_edge(tmp, "std-atomic-member.db", "CALLS", "check_member", "load");
+        same_local = observe_named_edge(tmp_same, "std-atomic-same-local.db", "CALLS",
+                                        "check_same_local", "load");
+        same_member = observe_named_edge(tmp_same, "std-atomic-same-member.db", "CALLS",
+                                         "check_same_member", "load");
+    }
+    th_rmtree(tmp);
+    th_rmtree(tmp_same);
+    ASSERT_TRUE(written);
+    ASSERT_EQ(local.run_rc, 0);
+    ASSERT_EQ(local.target_nodes, 1);
+    ASSERT_EQ(local.edge_count, 0);
+    ASSERT_EQ(member.run_rc, 0);
+    ASSERT_EQ(member.target_nodes, 1);
+    ASSERT_EQ(member.edge_count, 0);
+    ASSERT_EQ(same_local.run_rc, 0);
+    ASSERT_EQ(same_local.target_nodes, 1);
+    ASSERT_EQ(same_local.edge_count, 0);
+    ASSERT_EQ(same_member.run_rc, 0);
+    ASSERT_EQ(same_member.target_nodes, 1);
+    ASSERT_EQ(same_member.edge_count, 0);
+    PASS();
+}
+
 TEST(pipeline_cpp_macro_hidden_namespace_call_keeps_its_edge) {
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "/tmp/cbm_macro_ns_XXXXXX");
@@ -47200,6 +47361,35 @@ TEST(pipeline_cpp_field_call_binds_only_from_its_own_class) {
     ASSERT_EQ(own, 1);
     ASSERT_EQ(outside, 0);
     ASSERT_EQ(type_name, 0);
+    PASS();
+}
+
+/* In a C++ `.h` header, an untyped member call like `obj.err()` must not bind
+ * to the sole Field named `err` in the repository via unique_name. */
+TEST(pipeline_cpp_header_untyped_member_call_skips_unique_field) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_cpphfield_XXXXXX");
+    ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
+    th_write_file(TH_PATH(tmp, "src/foo.h"), "struct Foo {\n"
+                                             "    void (*err)(void);\n"
+                                             "};\n");
+    th_write_file(TH_PATH(tmp, "src/bar.h"), "template <typename T>\n"
+                                             "void call_err(T &obj) {\n"
+                                             "    obj.err();\n"
+                                             "}\n");
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/cpphfield.db", tmp);
+    cbm_pipeline_t *p = cbm_pipeline_new(tmp, db_path, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    const char *project = cbm_pipeline_project_name(p);
+    cbm_store_t *store = cbm_store_open_path(db_path);
+    ASSERT_NOT_NULL(store);
+    int bogus = labeled_edge_count(store, project, "CALLS", "call_err", "err", "Field");
+    cbm_store_close(store);
+    cbm_pipeline_free(p);
+    th_cleanup(tmp);
+    ASSERT_EQ(bogus, 0);
     PASS();
 }
 
@@ -53497,6 +53687,62 @@ TEST(pipeline_complexity_transitive_loop_depth) {
     ASSERT_NOT_NULL(recur);
     ASSERT_NOT_NULL(recur->properties_json);
     ASSERT_TRUE(strstr(recur->properties_json, "\"recursive\":true") != NULL);
+
+    cbm_store_free_nodes(funcs, func_count);
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    th_rmtree(tmpdir);
+    PASS();
+}
+
+/* Every member of a multi-node mutual-recursion cycle (SCC size > 1) must be
+ * flagged recursive:true; a non-cycle node must remain recursive:false. */
+TEST(pipeline_complexity_mutual_recursion_scc) {
+    char tmpdir[256];
+    snprintf(tmpdir, sizeof(tmpdir), "/tmp/cbm_scc_XXXXXX");
+    if (!cbm_mkdtemp(tmpdir))
+        FAIL("tmpdir");
+
+    write_temp_file(tmpdir, "cycle.go",
+                    "package p\n\n"
+                    "func alpha() { beta() }\n"
+                    "func beta() { gamma() }\n"
+                    "func gamma() { alpha() }\n"
+                    "func leaf() {}\n");
+
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/scc.db", tmpdir);
+
+    cbm_pipeline_t *p = cbm_pipeline_new(tmpdir, db_path, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+
+    cbm_store_t *s = cbm_store_open_path(db_path);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+
+    cbm_node_t *funcs = NULL;
+    int func_count = 0;
+    ASSERT_EQ(cbm_store_find_nodes_by_label(s, project, "Function", &funcs, &func_count),
+              CBM_STORE_OK);
+    ASSERT_GT(func_count, 0);
+
+    const cbm_node_t *alpha = find_node_named(funcs, func_count, "alpha");
+    const cbm_node_t *beta = find_node_named(funcs, func_count, "beta");
+    const cbm_node_t *gamma = find_node_named(funcs, func_count, "gamma");
+    const cbm_node_t *leaf = find_node_named(funcs, func_count, "leaf");
+    ASSERT_NOT_NULL(alpha);
+    ASSERT_NOT_NULL(beta);
+    ASSERT_NOT_NULL(gamma);
+    ASSERT_NOT_NULL(leaf);
+    ASSERT_NOT_NULL(alpha->properties_json);
+    ASSERT_NOT_NULL(beta->properties_json);
+    ASSERT_NOT_NULL(gamma->properties_json);
+    ASSERT_NOT_NULL(leaf->properties_json);
+    ASSERT_TRUE(strstr(alpha->properties_json, "\"recursive\":true") != NULL);
+    ASSERT_TRUE(strstr(beta->properties_json, "\"recursive\":true") != NULL);
+    ASSERT_TRUE(strstr(gamma->properties_json, "\"recursive\":true") != NULL);
+    ASSERT_TRUE(strstr(leaf->properties_json, "\"recursive\":false") != NULL);
 
     cbm_store_free_nodes(funcs, func_count);
     cbm_store_close(s);
@@ -60467,7 +60713,80 @@ TEST(pipeline_cpp_namespace_includers_over_budget_decline_to_full) {
     PASS();
 }
 
+static int file_node_end_line(const char *db_path, const char *rel_path) {
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
+        if (db) {
+            sqlite3_close(db);
+        }
+        return -1;
+    }
+    sqlite3_stmt *stmt = NULL;
+    int end_line = -1;
+    if (sqlite3_prepare_v2(db,
+                           "SELECT end_line FROM nodes WHERE label='File' AND file_path=?1 "
+                           "LIMIT 1",
+                           -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, rel_path, -1, SQLITE_STATIC);
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            end_line = sqlite3_column_int(stmt, 0);
+        }
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+    return end_line;
+}
+
+static int check_file_node_end_line(bool parallel) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_file_endline_XXXXXX");
+    ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
+    write_temp_file(tmp, "five.py", "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n");
+    write_temp_file(tmp, "three.py", "x = 1\ny = 2\nz = 3");
+    write_temp_file(tmp, "empty.py", "");
+    if (parallel) {
+        py_write_padding(tmp, "pad", true);
+    }
+    char db[512];
+    snprintf(db, sizeof(db), "%s/endline.db", tmp);
+    XlangEnvSave save = xlang_env_select(parallel);
+    int rc = fdi_index(tmp, db);
+    xlang_env_restore(&save);
+    int five = rc == 0 ? file_node_end_line(db, "five.py") : -1;
+    int three = rc == 0 ? file_node_end_line(db, "three.py") : -1;
+    int empty = rc == 0 ? file_node_end_line(db, "empty.py") : -1;
+
+    /* Incremental update: grow three.py to 7 lines and empty five.py */
+    write_temp_file(tmp, "three.py", "x = 1\ny = 2\nz = 3\nw = 4\nu = 5\nv = 6\nt = 7\n");
+    write_temp_file(tmp, "five.py", "");
+    save = xlang_env_select(parallel);
+    int rc2 = fdi_index(tmp, db);
+    xlang_env_restore(&save);
+    int five_after = rc2 == 0 ? file_node_end_line(db, "five.py") : -1;
+    int three_after = rc2 == 0 ? file_node_end_line(db, "three.py") : -1;
+
+    th_rmtree(tmp);
+    ASSERT_EQ(rc, 0);
+    ASSERT_EQ(five, 5);
+    ASSERT_EQ(three, 3);
+    ASSERT_EQ(empty, 0);
+    ASSERT_EQ(rc2, 0);
+    ASSERT_EQ(five_after, 0);
+    ASSERT_EQ(three_after, 7);
+    PASS();
+}
+
+TEST(pipeline_file_node_end_line_seq) {
+    return check_file_node_end_line(false);
+}
+
+TEST(pipeline_file_node_end_line_par) {
+    return check_file_node_end_line(true);
+}
+
 SUITE(pipeline) {
+    RUN_TEST(pipeline_file_node_end_line_seq);
+    RUN_TEST(pipeline_file_node_end_line_par);
     RUN_TEST(pipeline_cpp_update_keeps_calls_onto_unclear_class);
     RUN_TEST(pipeline_c_header_edit_refreshes_includers_incrementally);
     RUN_TEST(pipeline_graph_does_not_follow_listing_order);
@@ -60598,6 +60917,7 @@ SUITE(pipeline) {
     RUN_TEST(pipeline_edge_props_valid_json);
     /* Complexity propagation pass (Tier B) */
     RUN_TEST(pipeline_complexity_transitive_loop_depth);
+    RUN_TEST(pipeline_complexity_mutual_recursion_scc);
     /* Calls pass */
     RUN_TEST(pipeline_calls_resolution);
     RUN_TEST(pipeline_nix_scoped_binding_calls_resolve);
@@ -60992,6 +61312,8 @@ SUITE(pipeline_b) {
     /* Usages pass (full pipeline integration) */
     RUN_TEST(override_explicit_walks_to_nearest_declaring_ancestor);
     RUN_TEST(override_python_through_intermediate_class);
+    RUN_TEST(override_cpp_crtp_non_virtual_skipped);
+    RUN_TEST(override_cpp_virtual_emits_edge);
     RUN_TEST(python_crossfile_typed_field_calls_issue1277);
     RUN_TEST(python_crossfile_typed_field_calls_issue1277_parallel);
     RUN_TEST(python_type_checking_typed_field_issue1277);
@@ -61453,6 +61775,7 @@ SUITE(pipeline_e) {
     RUN_TEST(pipeline_cpp_member_call_through_value_or_pointer_never_binds_a_free_function);
     RUN_TEST(pipeline_cpp_system_include_never_targets_a_project_symbol);
     RUN_TEST(pipeline_cpp_field_call_binds_only_from_its_own_class);
+    RUN_TEST(pipeline_cpp_header_untyped_member_call_skips_unique_field);
     RUN_TEST(pipeline_c_include_targets_the_named_file_whatever_its_extension);
     RUN_TEST(pipeline_cpp_call_through_optional_pointer_reaches_the_out_of_line_method);
     RUN_TEST(pipeline_cpp_signature_type_resolves_to_the_class_of_its_own_module);
@@ -61475,6 +61798,7 @@ SUITE(pipeline_e) {
     RUN_TEST(pipeline_cpp_method_of_the_files_own_class_named_like_a_namespace);
     RUN_TEST(pipeline_cpp_namespace_opened_in_a_source_file_leaves_its_callers);
     RUN_TEST(pipeline_cpp_namespace_includers_over_budget_decline_to_full);
+    RUN_TEST(pipeline_cpp_std_atomic_load_does_not_bind_unrelated_method);
 }
 
 /* Focused semantic-manifest and publication contracts. Kept separate from the

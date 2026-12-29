@@ -1390,6 +1390,14 @@ int cbm_pipeline_pass_definitions(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t
 
         /* Studio Export XML is transformed to one cacheable aggregate so later
          * passes see the same calls/usages/semantic carriers as native UDL. */
+        {
+            char *file_qn = cbm_pipeline_fqn_compute(ctx->project_name, rel, "__file__");
+            if (file_qn) {
+                cbm_gbuf_set_node_end_line(ctx->gbuf, file_qn,
+                                           cbm_count_source_lines(source, source_len));
+                free(file_qn);
+            }
+        }
         CBMIncludeScope include_scope = cbm_pipeline_include_scope(ctx);
         CBMFileResult *result =
             cbm_pipeline_test_force_extract_null(ctx, lang) ? NULL

@@ -930,6 +930,42 @@ TEST(clsp_functor) {
     PASS();
 }
 
+TEST(clsp_functor_member_field) {
+    CBMFileResult *r = extract_cpp("\n"
+                                   "struct Sink {\n"
+                                   "    void operator()(int x) {}\n"
+                                   "};\n"
+                                   "struct Worker {\n"
+                                   "    Sink sink_;\n"
+                                   "    void run() { sink_(42); }\n"
+                                   "};\n"
+                                   "");
+    ASSERT_NOT_NULL(r);
+    int idx = find_resolved(r, "Worker.run", "Sink.operator()");
+    ASSERT_GTE(idx, 0);
+    ASSERT_STR_EQ(r->resolved_calls.items[idx].strategy, "lsp_operator");
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(clsp_functor_ref_member_field) {
+    CBMFileResult *r = extract_cpp("\n"
+                                   "struct Sink {\n"
+                                   "    void operator()(int x) {}\n"
+                                   "};\n"
+                                   "struct Worker {\n"
+                                   "    Sink &sink_ref_;\n"
+                                   "    void run_ref() { sink_ref_(7); }\n"
+                                   "};\n"
+                                   "");
+    ASSERT_NOT_NULL(r);
+    int idx = find_resolved(r, "Worker.run_ref", "Sink.operator()");
+    ASSERT_GTE(idx, 0);
+    ASSERT_STR_EQ(r->resolved_calls.items[idx].strategy, "lsp_operator");
+    cbm_free_result(r);
+    PASS();
+}
+
 TEST(clsp_copy_constructor) {
     CBMFileResult *r = extract_cpp("\n"
                                    "class Foo {\n"
@@ -17713,6 +17749,234 @@ TEST(clsp_issue1527_depth_failure_reports_all_entry_points) {
     PASS();
 }
 
+static bool has_resolved_call(const CBMResolvedCallArray *out, const char *caller_sub,
+                              const char *callee_sub) {
+    for (int i = 0; i < out->count; i++) {
+        const CBMResolvedCall *rc = &out->items[i];
+        if (rc->caller_qn && strstr(rc->caller_qn, caller_sub) && rc->callee_qn &&
+            strstr(rc->callee_qn, callee_sub)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TEST(clsp_cpp_template_member_field_receiver) {
+    const char *src = "namespace detail {\n"
+                      "template <typename T, typename U>\n"
+                      "class RetryState { public: bool is_ready() const { return true; } };\n"
+                      "}\n"
+                      "class Widget {\n"
+                      "  detail::RetryState<int, long> retry_;\n"
+                      "public:\n"
+                      "  bool tick() { return retry_.is_ready(); }\n"
+                      "};\n";
+    CBMLSPDef defs[] = {
+        {.qualified_name = "widget_h.detail.RetryState",
+         .short_name = "RetryState",
+         .label = "Class",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "widget_h.detail.RetryState.is_ready",
+         .short_name = "is_ready",
+         .label = "Method",
+         .receiver_type = "widget_h.detail.RetryState",
+         .return_types = "bool",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "widget_h.Widget",
+         .short_name = "Widget",
+         .label = "Class",
+         .field_defs = "retry_:detail::RetryState<int, long>",
+         .def_module_qn = "widget_h",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "widget_h.Widget.tick",
+         .short_name = "tick",
+         .label = "Method",
+         .receiver_type = "widget_h.Widget",
+         .return_types = "bool",
+         .lang = CBM_LANG_CPP},
+    };
+    CBMArena a;
+    cbm_arena_init(&a);
+    CBMResolvedCallArray out = {0};
+    bool ok = cbm_run_c_lsp_cross(&a, src, (int)strlen(src), "widget_h", true, defs, 4, NULL, NULL,
+                                  0, NULL, &out);
+    ASSERT_TRUE(ok);
+    ASSERT_TRUE(has_resolved_call(&out, "Widget.tick", "RetryState.is_ready"));
+    cbm_arena_destroy(&a);
+    PASS();
+}
+
+TEST(clsp_cpp_pimpl_member_and_static_call) {
+    const char *src = "struct Client::Impl {\n"
+                      "  static void init_tls() {}\n"
+                      "  void start() {}\n"
+                      "};\n"
+                      "void Client::run() {\n"
+                      "  Impl::init_tls();\n"
+                      "  impl_->start();\n"
+                      "}\n";
+    CBMLSPDef defs[] = {
+        {.qualified_name = "client_h.Client",
+         .short_name = "Client",
+         .label = "Class",
+         .field_defs = "impl_:std::unique_ptr<Impl>",
+         .def_module_qn = "client_h",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "client_h.Client.Impl",
+         .short_name = "Impl",
+         .label = "Class",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "client_h.Client.run",
+         .short_name = "run",
+         .label = "Method",
+         .receiver_type = "client_h.Client",
+         .return_types = "void",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "client_cpp.Client.Impl",
+         .short_name = "Impl",
+         .label = "Class",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "client_cpp.Client.Impl.init_tls",
+         .short_name = "init_tls",
+         .label = "Method",
+         .receiver_type = "client_cpp.Client.Impl",
+         .return_types = "void",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "client_cpp.Client.Impl.start",
+         .short_name = "start",
+         .label = "Method",
+         .receiver_type = "client_cpp.Client.Impl",
+         .return_types = "void",
+         .lang = CBM_LANG_CPP},
+    };
+    CBMArena a;
+    cbm_arena_init(&a);
+    CBMResolvedCallArray out = {0};
+    bool ok = cbm_run_c_lsp_cross(&a, src, (int)strlen(src), "client_cpp", true, defs, 6, NULL,
+                                  NULL, 0, NULL, &out);
+    ASSERT_TRUE(ok);
+    ASSERT_TRUE(has_resolved_call(&out, "client_cpp.Client.run", "client_cpp.Client.Impl.start"));
+    ASSERT_TRUE(
+        has_resolved_call(&out, "client_cpp.Client.run", "client_cpp.Client.Impl.init_tls"));
+    cbm_arena_destroy(&a);
+    PASS();
+}
+
+TEST(clsp_cpp_nested_struct_field_chain) {
+    const char *src = "void Engine::Probe::fire(Probe& probe) {\n"
+                      "  probe.owner->run_round(probe);\n"
+                      "}\n";
+    CBMLSPDef defs[] = {
+        {.qualified_name = "engine_h.Engine",
+         .short_name = "Engine",
+         .label = "Class",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "engine_h.Engine.run_round",
+         .short_name = "run_round",
+         .label = "Method",
+         .receiver_type = "engine_h.Engine",
+         .return_types = "void",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "engine_h.Engine.Probe",
+         .short_name = "Probe",
+         .label = "Class",
+         .field_defs = "owner:Engine*",
+         .def_module_qn = "engine_h",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "engine_h.Engine.Probe.fire",
+         .short_name = "fire",
+         .label = "Method",
+         .receiver_type = "engine_h.Engine.Probe",
+         .return_types = "void",
+         .lang = CBM_LANG_CPP},
+    };
+    CBMArena a;
+    cbm_arena_init(&a);
+    CBMResolvedCallArray out = {0};
+    bool ok = cbm_run_c_lsp_cross(&a, src, (int)strlen(src), "engine_cpp", true, defs, 4, NULL,
+                                  NULL, 0, NULL, &out);
+    ASSERT_TRUE(ok);
+    ASSERT_TRUE(has_resolved_call(&out, "Engine.Probe.fire", "engine_h.Engine.run_round"));
+    cbm_arena_destroy(&a);
+    PASS();
+}
+
+TEST(clsp_cpp_nested_struct_bare_member_enclosing_ptr) {
+    const char *src = "class Session {\n"
+                      "public:\n"
+                      "  void place() {}\n"
+                      "  struct Slot {\n"
+                      "    Session* session;\n"
+                      "    void fire() { session->place(); }\n"
+                      "  };\n"
+                      "};\n";
+    CBMLSPDef defs[] = {
+        {.qualified_name = "session_h.Session",
+         .short_name = "Session",
+         .label = "Class",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "session_h.Session.place",
+         .short_name = "place",
+         .label = "Method",
+         .receiver_type = "session_h.Session",
+         .return_types = "void",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "session_h.Session.Slot",
+         .short_name = "Slot",
+         .label = "Class",
+         .field_defs = "session:Session*",
+         .def_module_qn = "session_h",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "session_h.Session.Slot.fire",
+         .short_name = "fire",
+         .label = "Method",
+         .receiver_type = "session_h.Session.Slot",
+         .return_types = "void",
+         .lang = CBM_LANG_CPP},
+    };
+    CBMArena a;
+    cbm_arena_init(&a);
+    CBMResolvedCallArray out = {0};
+    bool ok = cbm_run_c_lsp_cross(&a, src, (int)strlen(src), "session_h", true, defs, 4, NULL, NULL,
+                                  0, NULL, &out);
+    ASSERT_TRUE(ok);
+    ASSERT_TRUE(has_resolved_call(&out, "Session.Slot.fire", "Session.place"));
+    cbm_arena_destroy(&a);
+    PASS();
+}
+
+TEST(clsp_cpp_named_cast_receiver) {
+    const char *src = "class LoopTimer { public: void run_due() {} };\n"
+                      "void on_static(void* self) { static_cast<LoopTimer*>(self)->run_due(); }\n"
+                      "void on_reint(void* self) { reinterpret_cast<LoopTimer*>(self)->run_due(); }\n"
+                      "void on_const(const LoopTimer* self) { const_cast<LoopTimer*>(self)->run_due(); }\n"
+                      "void on_dyn(void* self) { dynamic_cast<LoopTimer*>(self)->run_due(); }\n";
+    CBMLSPDef defs[] = {
+        {.qualified_name = "timer_h.LoopTimer",
+         .short_name = "LoopTimer",
+         .label = "Class",
+         .lang = CBM_LANG_CPP},
+        {.qualified_name = "timer_h.LoopTimer.run_due",
+         .short_name = "run_due",
+         .label = "Method",
+         .receiver_type = "timer_h.LoopTimer",
+         .return_types = "void",
+         .lang = CBM_LANG_CPP},
+    };
+    CBMArena a;
+    cbm_arena_init(&a);
+    CBMResolvedCallArray out = {0};
+    bool ok = cbm_run_c_lsp_cross(&a, src, (int)strlen(src), "timer_h", true, defs, 2, NULL, NULL,
+                                  0, NULL, &out);
+    ASSERT_TRUE(ok);
+    ASSERT_TRUE(has_resolved_call(&out, "on_static", "LoopTimer.run_due"));
+    ASSERT_TRUE(has_resolved_call(&out, "on_reint", "LoopTimer.run_due"));
+    ASSERT_TRUE(has_resolved_call(&out, "on_const", "LoopTimer.run_due"));
+    ASSERT_TRUE(has_resolved_call(&out, "on_dyn", "LoopTimer.run_due"));
+    cbm_arena_destroy(&a);
+    PASS();
+}
+
 SUITE(c_lsp) {
     RUN_TEST(clsp_issue1527_depth_failure_reports_all_entry_points);
     RUN_TEST(scope_issue1527_recovery_sizes_from_all_bindings);
@@ -17724,6 +17988,11 @@ SUITE(c_lsp) {
     RUN_TEST(clsp_issue1527_cross_file_memo_failures_propagate);
     RUN_TEST(clsp_issue1546_cross_entry_points_read_crlf_string_splice);
     RUN_TEST(clsp_issue1527_long_binary_chain_is_not_nesting);
+    RUN_TEST(clsp_cpp_template_member_field_receiver);
+    RUN_TEST(clsp_cpp_pimpl_member_and_static_call);
+    RUN_TEST(clsp_cpp_nested_struct_field_chain);
+    RUN_TEST(clsp_cpp_nested_struct_bare_member_enclosing_ptr);
+    RUN_TEST(clsp_cpp_named_cast_receiver);
 }
 
 /* Second half of the C/C++ LSP suite, run as its own parallel unit so the
@@ -17796,6 +18065,8 @@ SUITE(c_lsp_b) {
     RUN_TEST(clsp_operator_binary);
     RUN_TEST(clsp_operator_unary);
     RUN_TEST(clsp_functor);
+    RUN_TEST(clsp_functor_member_field);
+    RUN_TEST(clsp_functor_ref_member_field);
     RUN_TEST(clsp_copy_constructor);
     RUN_TEST(clsp_delete_destructor);
     RUN_TEST(clsp_range_for);

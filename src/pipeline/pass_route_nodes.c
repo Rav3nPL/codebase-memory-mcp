@@ -2244,6 +2244,113 @@ int cbm_pipeline_post_resolve_routes(cbm_gbuf_t *gb, const cbm_file_info_t *file
     return rc;
 }
 
+/* Return the canonical path suffix after "__route__<METHOD>__" for a non-ANY,
+ * non-broker Route QN, or NULL otherwise. */
+static const char *method_route_path(const char *qn) {
+    static const char prefix[] = "__route__";
+    static const char any_prefix[] = "__route__ANY__/";
+    if (!qn || strncmp(qn, prefix, SLEN(prefix)) != 0 ||
+        strncmp(qn, any_prefix, SLEN(any_prefix)) == 0 || is_broker_route(qn)) {
+        return NULL;
+    }
+    const char *sep = strstr(qn + SLEN(prefix), "__");
+    if (!sep) {
+        return NULL;
+    }
+    const char *path = sep + PAIR_LEN;
+    return (path[0] == '/' && path[1] != '\0') ? path : NULL;
+}
+
+/* Phase 2c: Link HTTP_CALLS callers of __route__ANY__<path> (when that ANY
+ * route has no HANDLES edge) to every handled __route__<METHOD>__<path> node
+ * at the same canonical path, so custom fetch wrappers meet method-specific
+ * routes before DATA_FLOWS runs. */
+static void link_any_http_to_method_routes(cbm_gbuf_t *gb) {
+    const cbm_gbuf_node_t **routes = NULL;
+    int route_count = 0;
+    if (cbm_gbuf_find_by_label(gb, "Route", &routes, &route_count) != 0 || route_count == 0) {
+        return;
+    }
+
+    static const char any_prefix[] = "__route__ANY__";
+    CBMHashTable *any_by_path = NULL;
+    for (int i = 0; i < route_count; i++) {
+        const cbm_gbuf_node_t *r = routes[i];
+        if (!r->qualified_name || strncmp(r->qualified_name, "__route__ANY__/",
+                                          SLEN("__route__ANY__/")) != 0) {
+            continue;
+        }
+        const char *path = r->qualified_name + SLEN(any_prefix);
+        if (path[1] == '\0') {
+            continue;
+        }
+        const cbm_gbuf_edge_t **edges = NULL;
+        int count = 0;
+        cbm_gbuf_find_edges_by_target_type(gb, r->id, "HANDLES", &edges, &count);
+        if (count > 0) {
+            continue;
+        }
+        count = 0;
+        cbm_gbuf_find_edges_by_target_type(gb, r->id, "HTTP_CALLS", &edges, &count);
+        if (count == 0) {
+            continue;
+        }
+        if (!any_by_path) {
+            any_by_path = cbm_ht_create(CBM_SZ_64);
+            if (!any_by_path) {
+                return;
+            }
+        }
+        cbm_ht_set(any_by_path, path, (void *)r);
+    }
+    if (!any_by_path) {
+        return;
+    }
+
+    int linked = 0;
+    for (int i = 0; i < route_count; i++) {
+        const cbm_gbuf_node_t *target = routes[i];
+        const char *path = method_route_path(target->qualified_name);
+        if (!path) {
+            continue;
+        }
+        const cbm_gbuf_node_t *any_route = cbm_ht_get(any_by_path, path);
+        if (!any_route) {
+            continue;
+        }
+        const cbm_gbuf_edge_t **handles = NULL;
+        int hcount = 0;
+        cbm_gbuf_find_edges_by_target_type(gb, target->id, "HANDLES", &handles, &hcount);
+        if (hcount == 0) {
+            continue;
+        }
+        const cbm_gbuf_edge_t **http_in = NULL;
+        int http_count = 0;
+        cbm_gbuf_find_edges_by_target_type(gb, any_route->id, "HTTP_CALLS", &http_in, &http_count);
+        for (int c = 0; c < http_count; c++) {
+            char props_copy[CBM_SZ_1K];
+            const char *props = http_in[c]->properties_json;
+            if (props) {
+                snprintf(props_copy, sizeof(props_copy), "%s", props);
+                props = props_copy;
+            } else {
+                props = "{}";
+            }
+            if (cbm_gbuf_insert_edge(gb, http_in[c]->source_id, target->id, "HTTP_CALLS", props) >
+                0) {
+                linked++;
+            }
+        }
+    }
+
+    cbm_ht_free(any_by_path);
+    if (linked > 0) {
+        char buf[CBM_SZ_16];
+        snprintf(buf, sizeof(buf), "%d", linked);
+        cbm_log_info("pass.route_match", "any_to_method_linked", buf);
+    }
+}
+
 void cbm_pipeline_create_route_nodes(cbm_gbuf_t *gb) {
     if (!gb) {
         return;
@@ -2269,6 +2376,9 @@ void cbm_pipeline_create_route_nodes(cbm_gbuf_t *gb) {
 
     /* Phase 2b: match infra Routes to handler Routes by URL path */
     match_infra_routes(gb);
+
+    /* Phase 2c: link unhandled ANY HTTP callers to method routes at same path */
+    link_any_http_to_method_routes(gb);
 
     /* Phase 3: create DATA_FLOWS edges through Routes */
     create_data_flows(gb);

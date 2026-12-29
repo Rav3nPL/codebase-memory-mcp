@@ -1669,6 +1669,24 @@ typedef struct {
     size_t retain_per_file_max_bytes;
 } cbm_parallel_extract_opts_t;
 
+/* Count lines in an in-memory source buffer (0 for empty; '\n' count + 1 when
+ * the final line has no trailing newline). */
+static inline int cbm_count_source_lines(const char *src, int len) {
+    if (!src || len <= 0) {
+        return 0;
+    }
+    int lines = 0;
+    for (int i = 0; i < len; i++) {
+        if (src[i] == '\n') {
+            lines++;
+        }
+    }
+    if (src[len - 1] != '\n') {
+        lines++;
+    }
+    return lines;
+}
+
 int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *files, int file_count,
                             CBMFileResult **result_cache, _Atomic int64_t *shared_ids,
                             int worker_count, const cbm_parallel_extract_opts_t *opts);
@@ -2896,8 +2914,19 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      of `map` on it is one of the language and no longer listed as unresolved.
  *      An index built before lists those calls for its unchanged files, so it
  *      rebuilds once on upgrade.
+ *  92: Cross-language call resolution and extraction fixes: unique_name unknown
+ *      receiver / Rust primitive / C++ field / Solidity builtin precision,
+ *      same_module `::` qualifier handling, generic_keywords cleanup, C++ LSP
+ *      field/cast/Pimpl/nested-struct receivers, Rust macro arg calls, and C++
+ *      grammar coverage (`->*`, Qt signals/slots/emit, macro strings/typedefs/loops).
+ *      Indexes built before keep stale extractions on unchanged files, so they
+ *      rebuild once on upgrade (preserving ADRs).
+ *  93: Wave-2 fixes: Go composite-literal callable references, FE-BE Route
+ *      query-strip & ANY->METHOD linking, C++ std::* receiver method_not_found
+ *      veto, C++17 comma-separated using, and PostgreSQL DO $$ grammar blocks.
+ *      Indexes built before rebuild once on upgrade (preserving ADRs).
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 91 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 94 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
@@ -3330,6 +3359,12 @@ bool cbm_pipeline_python_module_has_no_method(const cbm_pipeline_lsp_index_t *id
                                               const CBMResolvedCallArray *arr, const CBMCall *call,
                                               const cbm_resolution_t *res,
                                               const cbm_registry_t *registry);
+/* C++: a name-only guess (unique_name, same_module, suffix_match, ...) must
+ * not bind a call whose receiver the C++ engine typed as a std::* type with
+ * no matching method (`std::atomic::load` onto an unrelated `Box::load`). */
+bool cbm_pipeline_cpp_std_receiver_has_no_method(const cbm_pipeline_lsp_index_t *idx,
+                                                 const CBMResolvedCallArray *arr,
+                                                 const CBMCall *call, const cbm_resolution_t *res);
 void cbm_pipeline_lsp_index_free(cbm_pipeline_lsp_index_t *idx);
 
 #if defined(CBM_COVERAGE_MARKER_TEST_API) && CBM_COVERAGE_MARKER_TEST_API

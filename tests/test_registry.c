@@ -722,6 +722,41 @@ TEST(resolve_same_module_only_on_self_receiver) {
     PASS();
 }
 
+/* Qualified `::` callees (Rust `submod::update`, C++ `other_ns::helper`) must
+ * not fall back to a bare same-module symbol of the same tail name; only
+ * `self::` / `Self::` may match the caller's own module. */
+TEST(resolve_same_module_skips_qualified_colon_callee) {
+    cbm_registry_t *r = cbm_registry_new();
+    /* Rust: caller module defines `update` and `local_fn`; sibling `submod` defines `update`. */
+    cbm_registry_add(r, "update", "proj.app.update", "Function", false);
+    cbm_registry_add(r, "update", "proj.app.submod.update", "Function", false);
+    cbm_registry_add(r, "local_fn", "proj.app.local_fn", "Function", false);
+    /* C++: caller module defines `helper`; `other_ns` defines `helper`. */
+    cbm_registry_add(r, "helper", "proj.mod_a.helper", "Function", false);
+    cbm_registry_add(r, "helper", "proj.other_ns.helper", "Function", false);
+
+    cbm_resolution_t rs_res = cbm_registry_resolve_call_lang(r, "submod::update", "proj.app", NULL,
+                                                             NULL, 0, CBM_LANG_RUST);
+    ASSERT_STR_EQ(rs_res.qualified_name, "proj.app.submod.update");
+
+    cbm_resolution_t cpp_res = cbm_registry_resolve_call_lang(r, "other_ns::helper", "proj.mod_a",
+                                                              NULL, NULL, 0, CBM_LANG_CPP);
+    ASSERT_STR_EQ(cpp_res.qualified_name, "proj.other_ns.helper");
+
+    cbm_resolution_t self_res = cbm_registry_resolve_call_lang(r, "self::local_fn", "proj.app",
+                                                               NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_STR_EQ(self_res.qualified_name, "proj.app.local_fn");
+    ASSERT_STR_EQ(self_res.strategy, "same_module");
+
+    cbm_resolution_t self_type_res = cbm_registry_resolve_call_lang(
+        r, "Self::local_fn", "proj.app", NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_STR_EQ(self_type_res.qualified_name, "proj.app.local_fn");
+    ASSERT_STR_EQ(self_type_res.strategy, "same_module");
+
+    cbm_registry_free(r);
+    PASS();
+}
+
 /* #1128: the guard's binding facts, its keep cases and its language gate. */
 TEST(suppress_same_module_bound_receiver_binding_facts) {
     const CBMLanguage ts = CBM_LANG_TYPESCRIPT;
@@ -5668,6 +5703,111 @@ TEST(import_reach_ends_at_segments) {
     PASS();
 }
 
+/* Unknown receiver on unique_name with imports present and target unreachable
+ * must be rejected across languages (conf 0.38 path). Bare C free functions
+ * remain allowed. */
+TEST(unique_name_unknown_receiver_rejected_when_unreachable_with_imports) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *mod = "proj.app.main";
+    const char *target = "proj.other.Foo.unwrap";
+    const char *py_target = "proj.other.Bar.info";
+    const char *java_target = "proj.other.Widget.fetch";
+    const char *c_helper = "proj.util.helper";
+    const char *keys[] = {"Other"};
+    const char *vals[] = {"proj.unrelated.Other"};
+
+    cbm_registry_add_lang(r, "unwrap", target, "Method", CBM_LANG_RUST, false);
+    cbm_registry_add_lang(r, "info", py_target, "Method", CBM_LANG_PYTHON, false);
+    cbm_registry_add_lang(r, "fetch", java_target, "Method", CBM_LANG_JAVA, false);
+    cbm_registry_add_lang(r, "helper", c_helper, "Function", CBM_LANG_C, false);
+
+    cbm_resolution_t res =
+        cbm_registry_resolve_call_lang(r, "opt.unwrap", mod, keys, vals, 1, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "logger.info", mod, keys, vals, 1, CBM_LANG_PYTHON);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "svc.fetch", mod, keys, vals, 1, CBM_LANG_JAVA);
+    ASSERT_TRUE(gate_empty(&res));
+
+    /* Positive guard: plain C bare free function still binds unique_name. */
+    res = cbm_registry_resolve_call_lang(r, "helper", mod, keys, vals, 1, CBM_LANG_C);
+    ASSERT_TRUE(gate_bound(&res, c_helper));
+
+    cbm_registry_free(r);
+    PASS();
+}
+
+/* C++ global scope (`::ExtWidget::connect`) and external lowercase namespace
+ * (`ext_ns::ExtWidget::connect`) must not bypass receiver_chain_admits as a
+ * value_root. */
+TEST(unique_name_cpp_external_and_global_scope_rejected) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *mod = "proj.app.main";
+    const char *target = "proj.widgets.Widget.connect";
+    cbm_registry_add_lang(r, "connect", target, "Method", CBM_LANG_CPP, false);
+
+    cbm_resolution_t res =
+        cbm_registry_resolve_call_lang(r, "::ExtWidget::connect", mod, NULL, NULL, 0, CBM_LANG_CPP);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "ext_ns::ExtWidget::connect", mod, NULL, NULL, 0,
+                                         CBM_LANG_CPP);
+    ASSERT_TRUE(gate_empty(&res));
+
+    cbm_registry_free(r);
+    PASS();
+}
+
+/* CUDA member call onto a Field must follow the same BY_OWNER policy as C++. */
+TEST(call_onto_field_cuda_member_uses_owner) {
+    ASSERT_EQ(cbm_call_onto_field_policy(CBM_LANG_CUDA, "obj.err", "Field", "src/a.cuh", NULL, NULL,
+                                         NULL),
+              CBM_FIELD_CALL_BY_OWNER);
+    PASS();
+}
+
+/* Solidity bare built-ins (e.g. `assert`) must not bind an unrelated
+ * contract's definition via unique_name, while a same-module `assert` still
+ * resolves. */
+TEST(solidity_bare_builtin_rejected_same_module_kept) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *other = "proj.contracts.Bar.assert";
+    const char *local = "proj.contracts.Foo.assert";
+    cbm_registry_add_lang(r, "assert", other, "Function", CBM_LANG_SOLIDITY, false);
+
+    cbm_resolution_t res = cbm_registry_resolve_call_lang(r, "assert", "proj.contracts.Foo", NULL,
+                                                          NULL, 0, CBM_LANG_SOLIDITY);
+    ASSERT_TRUE(gate_empty(&res));
+
+    cbm_registry_add_lang(r, "assert", local, "Function", CBM_LANG_SOLIDITY, false);
+    res = cbm_registry_resolve_call_lang(r, "assert", "proj.contracts.Foo", NULL, NULL, 0,
+                                         CBM_LANG_SOLIDITY);
+    ASSERT_TRUE(gate_bound(&res, local));
+
+    cbm_registry_free(r);
+    PASS();
+}
+
+/* Rust primitive type roots (`u64::from`, `u32::from`, `str::from_utf8`) name
+ * built-in types, not values, so they must not bind an unrelated project `from`
+ * via unique_name. */
+TEST(unique_name_rust_primitive_scope_rejected) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *mod = "proj.addr";
+    cbm_registry_add_lang(r, "from", "proj.view.other.from", "Function", CBM_LANG_RUST, false);
+    cbm_registry_add_lang(r, "from_utf8", "proj.codec.from_utf8", "Function", CBM_LANG_RUST, false);
+
+    cbm_resolution_t res =
+        cbm_registry_resolve_call_lang(r, "u64::from", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "u32::from", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "str::from_utf8", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+
+    cbm_registry_free(r);
+    PASS();
+}
+
 SUITE(registry) {
     RUN_TEST(import_reach_ends_at_segments);
     RUN_TEST(python_symbol_scope_len_preserves_file_identity);
@@ -5714,6 +5854,7 @@ SUITE(registry) {
     RUN_TEST(resolve_same_module_index_owner_record);
     RUN_TEST(resolve_same_module_index_answer_needs_callers_node);
     RUN_TEST(resolve_same_module_only_on_self_receiver);
+    RUN_TEST(resolve_same_module_skips_qualified_colon_callee);
     RUN_TEST(suppress_same_module_bound_receiver_binding_facts);
     RUN_TEST(resolve_qualified_disambiguates_same_name);
     RUN_TEST(resolve_qualified_ambiguous_tail_falls_through);
@@ -5859,4 +6000,9 @@ SUITE(registry) {
     RUN_TEST(cpp_bare_method_call_policy_issue3475);
     RUN_TEST(cpp_bare_method_call_clean_facts_only_issue3475);
     RUN_TEST(registry_relabel_changes_one_symbol);
+    RUN_TEST(unique_name_unknown_receiver_rejected_when_unreachable_with_imports);
+    RUN_TEST(unique_name_cpp_external_and_global_scope_rejected);
+    RUN_TEST(call_onto_field_cuda_member_uses_owner);
+    RUN_TEST(solidity_bare_builtin_rejected_same_module_kept);
+    RUN_TEST(unique_name_rust_primitive_scope_rejected);
 }

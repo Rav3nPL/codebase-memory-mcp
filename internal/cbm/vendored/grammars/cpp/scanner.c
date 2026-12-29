@@ -5,7 +5,7 @@
 #include <string.h>
 #include <wctype.h>
 
-enum TokenType { RAW_STRING_DELIMITER, RAW_STRING_CONTENT };
+enum TokenType { RAW_STRING_DELIMITER, RAW_STRING_CONTENT, QT_EMIT_KEYWORD };
 
 /// The spec limits delimiters to 16 chars
 #define MAX_DELIMITER_LENGTH 16
@@ -94,6 +94,46 @@ static bool scan_raw_string_content(Scanner *scanner, TSLexer *lexer) {
     }
 }
 
+static inline bool is_ascii_ident_start(int32_t c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+}
+
+/// Match Qt's contextual `emit` / `Q_EMIT` keyword only when followed by
+/// horizontal whitespace and an identifier start (never `(`, `=`, `+`, `.`,
+/// `-`, `<`, `:`, `;`), avoiding keyword theft from normal C++ identifiers.
+static bool scan_qt_emit_keyword(TSLexer *lexer) {
+    while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
+        lexer->advance(lexer, true);
+    }
+
+    const char *word = NULL;
+    if (lexer->lookahead == 'e') {
+        word = "emit";
+    } else if (lexer->lookahead == 'Q') {
+        word = "Q_EMIT";
+    } else {
+        return false;
+    }
+
+    for (size_t i = 0; word[i] != '\0'; ++i) {
+        if (lexer->eof(lexer) || lexer->lookahead != (int32_t)word[i]) {
+            return false;
+        }
+        advance(lexer);
+    }
+
+    lexer->mark_end(lexer);
+
+    if (lexer->eof(lexer) || (lexer->lookahead != ' ' && lexer->lookahead != '\t')) {
+        return false;
+    }
+    while (!lexer->eof(lexer) && (lexer->lookahead == ' ' || lexer->lookahead == '\t')) {
+        advance(lexer);
+    }
+
+    return !lexer->eof(lexer) && is_ascii_ident_start(lexer->lookahead);
+}
+
 void *tree_sitter_cpp_external_scanner_create() {
     Scanner *scanner = (Scanner *)ts_calloc(1, sizeof(Scanner));
     memset(scanner, 0, sizeof(Scanner));
@@ -117,6 +157,13 @@ bool tree_sitter_cpp_external_scanner_scan(void *payload, TSLexer *lexer, const 
     if (valid_symbols[RAW_STRING_CONTENT]) {
         lexer->result_symbol = RAW_STRING_CONTENT;
         return scan_raw_string_content(scanner, lexer);
+    }
+
+    if (valid_symbols[QT_EMIT_KEYWORD] && !valid_symbols[RAW_STRING_DELIMITER] && !valid_symbols[RAW_STRING_CONTENT]) {
+        if (scan_qt_emit_keyword(lexer)) {
+            lexer->result_symbol = QT_EMIT_KEYWORD;
+            return true;
+        }
     }
 
     return false;

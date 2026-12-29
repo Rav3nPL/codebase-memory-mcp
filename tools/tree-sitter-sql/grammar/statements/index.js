@@ -85,6 +85,18 @@ export default {
     $.set_statement,
     $.reset_statement,
     $.pragma_statement, // cbm fork (#2246)
+    $.do_statement, // cbm fork: PostgreSQL DO $$ ... $$
+  ),
+
+  // cbm fork: PostgreSQL anonymous procedural block DO [LANGUAGE lang] $$ ... $$
+  do_statement: $ => seq(
+    $.keyword_do,
+    optional(seq($.keyword_language, $.identifier)),
+    choice(
+      alias($._dollar_quoted_string, $.literal),
+      $._single_quote_string,
+    ),
+    optional(seq($.keyword_language, $.identifier)),
   ),
 
   // cbm fork (#2246): SQLite PRAGMA [schema.]name [= value | (value)]

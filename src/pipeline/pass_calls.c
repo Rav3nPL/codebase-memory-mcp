@@ -1092,7 +1092,7 @@ static const cbm_gbuf_node_t *calls_field_target(cbm_pipeline_ctx_t *ctx, const 
         if (!arrow_bound) {
             target_node = cbm_pipeline_c_member_call_resolve(
                 lsp_calls, NULL, ctx->gbuf, ctx->registry, ctx->project_name,
-                call->enclosing_func_qn, call->callee_name, cbm_c_member_rule_file(lang, rel), res);
+                call->enclosing_func_qn, call->callee_name, lang == CBM_LANG_C, res);
         }
         if (!target_node || source_node->id == target_node->id) {
             return NULL;
@@ -1610,8 +1610,8 @@ static int resolve_single_call(cbm_pipeline_ctx_t *ctx, CBMCall *call, const CBM
         cbm_c_arrow_member_call(lang, call->callee_name)) {
         arrow_bound = cbm_pipeline_c_member_call_resolve(
                           lsp_calls, NULL, ctx->gbuf, ctx->registry, ctx->project_name,
-                          call->enclosing_func_qn, call->callee_name,
-                          cbm_c_member_rule_file(lang, rel), &res) != NULL;
+                          call->enclosing_func_qn, call->callee_name, lang == CBM_LANG_C,
+                          &res) != NULL;
     }
     /* The LSP answer named the caller itself and was set aside for the name
      * chain (#3484). A recursive call or an overload's call to another
@@ -1771,6 +1771,11 @@ static int resolve_single_call(cbm_pipeline_ctx_t *ctx, CBMCall *call, const CBM
          * has none. MUST match pass_parallel.c exactly. */
         (lang == CBM_LANG_PYTHON && cbm_pipeline_python_module_has_no_method(
                                         lsp_index, lsp_calls, call, &res, ctx->registry)) ||
+        /* `std::atomic::load()` on a std::* receiver with no matching method
+         * must not bind an unrelated project method by name alone. MUST match
+         * pass_parallel.c exactly. */
+        (lang == CBM_LANG_CPP &&
+         cbm_pipeline_cpp_std_receiver_has_no_method(lsp_index, lsp_calls, call, &res)) ||
         cbm_suppress_external_import_shadow(call->callee_name, res.strategy, imports, imp_keys,
                                             imp_count, cbm_pipeline_get_pkgmap(),
                                             cbm_pipeline_get_nsmap()) ||

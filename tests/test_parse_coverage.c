@@ -1903,10 +1903,87 @@ TEST(cpp_empty_brace_default_keeps_broken_file_issue2482) {
     for (int i = 0; i < r->defs.count; i++) {
         const CBMDefinition *d = &r->defs.items[i];
         named = named || (d->name && strcmp(d->name, "read_ports") == 0 && d->qualified_name &&
-                          strstr(d->qualified_name, "app::config.read_ports"));
+                          strstr(d->qualified_name, "app.config.read_ports"));
     }
     cbm_free_result(r);
     ASSERT_TRUE(named);
+    PASS();
+}
+
+TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial) {
+    const char *src =
+        "typedef vector_t(int) IntVec;\n"
+        "struct Counter { int fetch_add(int n) { return n; } };\n"
+        "struct Metrics { Counter hits; Counter by_kind[2]; };\n"
+        "struct Flusher { static constexpr auto kFlush = &Flusher::flush; int flush(int n) { return n; } };\n"
+        "class Widget {\n"
+        "signals:\n"
+        "    void changed(int v);\n"
+        "public slots:\n"
+        "    void on_tick(Metrics *m, Counter Metrics::*f, Flusher *r) {\n"
+        "        (m->*f).fetch_add(1);\n"
+        "        (m->*f)[0].fetch_add(1);\n"
+        "        (r->*Flusher::kFlush)(1);\n"
+        "        const char *msg = \"prefix \" APP_TAG \" suffix \" PRIu64 \"!\";\n"
+        "        (void)msg;\n"
+        "        emit changed(1);\n"
+        "    }\n"
+        "};\n"
+        "template <typename T>\n"
+        "struct Box {\n"
+        "    Box &operator=(const Box &rhs) { return *this; }\n"
+        "    void assign_and_sort(const Box &rhs, T &x) {\n"
+        "        using Ns::foo, Ns::bar;\n"
+        "        operator=(rhs);\n"
+        "        x.sort(typename T::Order());\n"
+        "        void *elem = nullptr;\n"
+        "        FOREACH_ITEM(elem, x.get()) {\n"
+        "            (void)elem;\n"
+        "        }\n"
+        "    }\n"
+        "};\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_CPP, "src/widget.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(cpp_emit_callable_and_qt_emit_not_partial) {
+    const char *src =
+        "void run(int *ptr, int x) {\n"
+        "    const auto fn = [&](auto&& emit) {\n"
+        "        emit(*ptr);\n"
+        "        emit(x);\n"
+        "    };\n"
+        "    fn([](int) {});\n"
+        "    emit(*ptr);\n"
+        "    emit(x);\n"
+        "    emit = 1;\n"
+        "    emit++;\n"
+        "    emit.foo();\n"
+        "    emit->bar();\n"
+        "    emit<int>(x);\n"
+        "    emit(x).foo();\n"
+        "    Q_EMIT(x);\n"
+        "}\n"
+        "struct signals { signals() {} };\n"
+        "struct Holder { signals mask; };\n"
+        "class Widget {\n"
+        "signals:\n"
+        "    void valueChanged(int v);\n"
+        "    void ready();\n"
+        "public slots:\n"
+        "    void trigger() {\n"
+        "        emit valueChanged(42);\n"
+        "        Q_EMIT ready();\n"
+        "        emit this->valueChanged(1);\n"
+        "    }\n"
+        "};\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_CPP, "src/emit_test.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
     PASS();
 }
 
@@ -3310,6 +3387,68 @@ TEST(sqlite_pragma_forms_not_flagged_issue2246) {
     PASS();
 }
 
+TEST(pg_do_dollar_block_and_plpgsql_function_not_partial) {
+    const char *src =
+        "DO $$\n"
+        "BEGIN\n"
+        "    IF NOT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'items') THEN\n"
+        "        CREATE TABLE items (id INT PRIMARY KEY);\n"
+        "    END IF;\n"
+        "END $$;\n"
+        "\n"
+        "DO LANGUAGE plpgsql $mig$\n"
+        "BEGIN\n"
+        "    PERFORM 1;\n"
+        "END $mig$;\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/001_init.sql");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(pg_create_function_plpgsql_dollar_body_not_partial) {
+    const char *src =
+        "CREATE OR REPLACE FUNCTION guard_fn()\n"
+        "RETURNS trigger\n"
+        "AS $$\n"
+        "BEGIN\n"
+        "    RAISE EXCEPTION 'immutable';\n"
+        "END;\n"
+        "$$ LANGUAGE plpgsql;\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/002_guard.sql");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(pg_insert_on_conflict_targets_not_partial) {
+    const char *src =
+        "INSERT INTO users (email) VALUES ('a@b.c') ON CONFLICT (email) DO NOTHING;\n"
+        "INSERT INTO users (email) VALUES ('x@y.z') ON CONFLICT DO NOTHING;\n"
+        "INSERT INTO users (email, active) VALUES ('c@d.e', true)\n"
+        "    ON CONFLICT (email) WHERE active DO UPDATE SET active = EXCLUDED.active;\n"
+        "INSERT INTO users (email) VALUES ('f@g.h') ON CONFLICT ON CONSTRAINT uq_users_email DO NOTHING;\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/003_upsert.sql");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(pg_insert_select_where_without_from_not_partial) {
+    const char *src =
+        "INSERT INTO boards (name, owner_id)\n"
+        "SELECT 'main', 1 WHERE NOT EXISTS (SELECT 1 FROM boards);\n"
+        "SELECT name FROM boards WHERE owner_id = 1;\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/004_seed.sql");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
 TEST(sqlite_alter_table_drop_index_still_flagged_issue2246) {
     CBMFileResult *r = do_extract(SQLITE_ALTER_DROP_INDEX, CBM_LANG_SQL, "unique_names.down.sql");
     ASSERT_NOT_NULL(r);
@@ -3478,6 +3617,8 @@ SUITE(parse_coverage) {
     RUN_TEST(cpp_class_explicit_instantiation_parses_issue3233);
     RUN_TEST(cpp_empty_brace_default_argument_parses_issue2482);
     RUN_TEST(cpp_empty_brace_default_keeps_broken_file_issue2482);
+    RUN_TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial);
+    RUN_TEST(cpp_emit_callable_and_qt_emit_not_partial);
     RUN_TEST(cpp_nonempty_brace_default_keeps_class_issue2482);
     RUN_TEST(cpp_godot_gdclass_line_stays_flagged_issue3233);
     RUN_TEST(css_named_container_query_parses_issue3234);
@@ -3520,6 +3661,10 @@ SUITE(parse_coverage) {
     RUN_TEST(sqlite_without_rowid_not_flagged_issue2246);
     RUN_TEST(sqlite_trigger_when_body_and_fts5_not_flagged_issue2246);
     RUN_TEST(sqlite_pragma_forms_not_flagged_issue2246);
+    RUN_TEST(pg_do_dollar_block_and_plpgsql_function_not_partial);
+    RUN_TEST(pg_create_function_plpgsql_dollar_body_not_partial);
+    RUN_TEST(pg_insert_on_conflict_targets_not_partial);
+    RUN_TEST(pg_insert_select_where_without_from_not_partial);
     RUN_TEST(sqlite_alter_table_drop_index_still_flagged_issue2246);
     /* Per-parser first: on the unpatched scanner, the carried-over state the
      * second test leaves behind would hide the first one's defect. */

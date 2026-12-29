@@ -22,6 +22,7 @@
 #include "foundation/compat.h"
 #include "foundation/compat_fs.h"
 #include "foundation/limits.h"
+#include "discover/discover.h"
 #include "cbm.h"
 #include "callable_sig.h"
 
@@ -1016,14 +1017,80 @@ static bool ovr_push_bases(const cbm_gbuf_t *gb, int64_t node, ovr_id_list_t *ou
     return true;
 }
 
+static bool ovr_is_cpp_class(const cbm_gbuf_node_t *cls) {
+    if (!cls || !cls->file_path) {
+        return false;
+    }
+    const char *base = strrchr(cls->file_path, '/');
+    const char *bs = strrchr(cls->file_path, '\\');
+    if (bs && (!base || bs > base)) {
+        base = bs;
+    }
+    CBMLanguage lang = cbm_language_for_indexed_filename(base ? base + 1 : cls->file_path);
+    if (lang == CBM_LANG_CPP || lang == CBM_LANG_CUDA) {
+        return true;
+    }
+    /* .h headers map to CBM_LANG_C by filename alone; require the content-
+     * disambiguated "cpp_class" tag so Objective-C .h classes keep OVERRIDE. */
+    return lang == CBM_LANG_C && cls->properties_json &&
+           strstr(cls->properties_json, "\"cpp_class\":\"" CBM_CPP_VIRTUAL_TRUE "\"") != NULL;
+}
+
+static bool ovr_is_cpp_virtual(const cbm_gbuf_node_t *m) {
+    return m && m->properties_json &&
+           strstr(m->properties_json,
+                  "\"" CBM_PROP_CPP_VIRTUAL "\":\"" CBM_CPP_VIRTUAL_TRUE "\"") != NULL;
+}
+
+/* True when any ancestor of `start_cls` defines a virtual/override/final method
+ * named `name` (covers C++ implicitly virtual overrides down a hierarchy). */
+static bool ovr_has_virtual_ancestor(cbm_gbuf_t *gb, int64_t start_cls, const char *name) {
+    ovr_id_list_t visited = {0};
+    ovr_id_list_t queue = {0};
+    bool found = false;
+    if (!ovr_ids_push(&visited, start_cls) || !ovr_push_bases(gb, start_cls, &queue)) {
+        cbm_free(CBM_MEM_CLASS_SEMANTIC, visited.ids);
+        cbm_free(CBM_MEM_CLASS_SEMANTIC, queue.ids);
+        return false;
+    }
+    const int max_nodes = cbm_gbuf_node_count(gb);
+    for (int qi = 0; !found && qi < queue.count && qi < max_nodes; qi++) {
+        int64_t anc = queue.ids[qi];
+        if (ovr_ids_has(&visited, anc)) {
+            continue;
+        }
+        if (!ovr_ids_push(&visited, anc)) {
+            break;
+        }
+        ovr_ids_normalize(&visited);
+        const cbm_gbuf_edge_t **anc_dm = NULL;
+        int anc_dm_count = 0;
+        cbm_gbuf_find_edges_by_source_type(gb, anc, "DEFINES_METHOD", &anc_dm, &anc_dm_count);
+        for (int b = 0; b < anc_dm_count; b++) {
+            const cbm_gbuf_node_t *bm = cbm_gbuf_find_by_id(gb, anc_dm[b]->target_id);
+            if (bm && bm->name && strcmp(bm->name, name) == 0 && ovr_is_cpp_virtual(bm)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found && !ovr_push_bases(gb, anc, &queue)) {
+            break;
+        }
+    }
+    cbm_free(CBM_MEM_CLASS_SEMANTIC, visited.ids);
+    cbm_free(CBM_MEM_CLASS_SEMANTIC, queue.ids);
+    return found;
+}
+
 /* Bind each still-unbound method of the class to the same-named methods of
  * one ancestor. Marks nothing: a level's bindings are committed by the caller
  * after the whole level ran, so equally near declarations all bind. Matched by
  * name: a node only typed rules reach (cbm.h CBM_PROP_TYPED_ONLY) is on
  * neither side, as if absent -- the method goes on to the next level and
- * binds there. */
+ * binds there. For C++/CUDA, require virtual/override/final on either side
+ * or on an ancestor declaration so non-virtual CRTP methods do not match. */
 static int ovr_match_ancestor(cbm_gbuf_t *gb, const cbm_gbuf_edge_t **cls_dm, int cls_dm_count,
-                              const bool *bound, bool *bound_now, int64_t ancestor) {
+                              const bool *bound, bool *bound_now, int64_t ancestor, bool is_cpp) {
     const cbm_gbuf_edge_t **base_dm = NULL;
     int base_dm_count = 0;
     cbm_gbuf_find_edges_by_source_type(gb, ancestor, "DEFINES_METHOD", &base_dm, &base_dm_count);
@@ -1040,6 +1107,10 @@ static int ovr_match_ancestor(cbm_gbuf_t *gb, const cbm_gbuf_edge_t **cls_dm, in
             const cbm_gbuf_node_t *bm = cbm_gbuf_find_by_id(gb, base_dm[b]->target_id);
             if (bm && bm->name && cm->id != bm->id && strcmp(cm->name, bm->name) == 0 &&
                 cbm_gbuf_node_name_lookup(bm)) {
+                if (is_cpp && !ovr_is_cpp_virtual(cm) && !ovr_is_cpp_virtual(bm) &&
+                    !ovr_has_virtual_ancestor(gb, ancestor, bm->name)) {
+                    continue;
+                }
                 cbm_gbuf_insert_edge(gb, cm->id, bm->id, "OVERRIDE", "{}");
                 bound_now[c] = true;
                 created++;
@@ -1107,7 +1178,7 @@ static bool ovr_walk_advance(ovr_walk_t *w) {
 
 /* All OVERRIDE edges of one class: walk its ancestors level by level until
  * every method is bound or the ancestors run out. */
-static int ovr_class_overrides(cbm_gbuf_t *gb, int64_t cls_id, ovr_walk_t *w) {
+static int ovr_class_overrides(cbm_gbuf_t *gb, int64_t cls_id, ovr_walk_t *w, bool is_cpp) {
     const cbm_gbuf_edge_t **cls_dm = NULL;
     int cls_dm_count = 0;
     cbm_gbuf_find_edges_by_source_type(gb, cls_id, "DEFINES_METHOD", &cls_dm, &cls_dm_count);
@@ -1128,7 +1199,7 @@ static int ovr_class_overrides(cbm_gbuf_t *gb, int64_t cls_id, ovr_walk_t *w) {
     for (int depth = 0; w->level.count > 0 && unbound > 0 && depth < max_levels; depth++) {
         for (int i = 0; i < w->level.count; i++) {
             created += ovr_match_ancestor(gb, cls_dm, cls_dm_count, w->bound, w->bound_now,
-                                          w->level.ids[i]);
+                                          w->level.ids[i], is_cpp);
             if (!ovr_push_bases(gb, w->level.ids[i], &w->next)) {
                 return created;
             }
@@ -1231,7 +1302,7 @@ int cbm_pipeline_override_explicit(cbm_pipeline_ctx_t *ctx) {
         if (!cls || (cls->file_path && fp_ends_with(cls->file_path, ".go"))) {
             continue;
         }
-        created += ovr_class_overrides(ctx->gbuf, cls->id, &walk);
+        created += ovr_class_overrides(ctx->gbuf, cls->id, &walk, ovr_is_cpp_class(cls));
     }
     ovr_walk_free(&walk);
     cbm_free(CBM_MEM_CLASS_SEMANTIC, classes.ids);

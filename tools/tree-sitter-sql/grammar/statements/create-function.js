@@ -137,28 +137,6 @@ export default {
     ),
     seq(
       $.keyword_as,
-      alias($._dollar_quoted_string_start_tag, $.dollar_quote),
-      optional(
-        seq(
-          $.keyword_declare,
-          repeat1(
-            $.function_declaration,
-          ),
-        ),
-      ),
-      $.keyword_begin,
-      repeat1(
-        seq(
-          $._function_body_statement,
-          ';',
-        ),
-      ),
-      $.keyword_end,
-      optional(';'),
-      alias($._dollar_quoted_string_end_tag, $.dollar_quote),
-    ),
-    seq(
-      $.keyword_as,
       alias(
         choice(
           $._single_quote_string,
@@ -167,12 +145,11 @@ export default {
         $.literal
       ),
     ),
+    // cbm fork: treat dollar-quoted function body as an opaque literal so
+    // PL/pgSQL bodies (RAISE EXCEPTION, IF ... THEN, NEW.col, etc.) parse cleanly.
     seq(
       $.keyword_as,
-      alias($._dollar_quoted_string_start_tag, $.dollar_quote),
-      $._function_body_statement,
-      optional(';'),
-      alias($._dollar_quoted_string_end_tag, $.dollar_quote),
+      alias($._dollar_quoted_string, $.literal),
     ),
     $._tsql_function_body_statement,
   ),

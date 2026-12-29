@@ -11887,6 +11887,53 @@ TEST(solidity_modifier_decorator) {
     PASS();
 }
 
+static int has_call_exact(CBMFileResult *r, const char *callee) {
+    for (int i = 0; i < r->calls.count; i++) {
+        if (r->calls.items[i].callee_name && strcmp(r->calls.items[i].callee_name, callee) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+TEST(solidity_math_calls_not_dropped) {
+    CBMFileResult *r = extract("pragma solidity ^0.8.0;\n"
+                               "contract Foo {\n"
+                               "    function add(uint256 a, uint256 b) internal pure returns (uint256) { return a + b; }\n"
+                               "    function sub(uint256 a, uint256 b) internal pure returns (uint256) { return a - b; }\n"
+                               "    function bar(uint256 x, uint256 y) public pure returns (uint256) {\n"
+                               "        uint256 s = add(x, y);\n"
+                               "        return sub(s, y);\n"
+                               "    }\n"
+                               "}\n",
+                               CBM_LANG_SOLIDITY, "t", "Foo.sol");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    ASSERT(has_call_exact(r, "add"));
+    ASSERT(has_call_exact(r, "sub"));
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(c_cpp_sub_call_not_dropped) {
+    CBMFileResult *rc = extract("int sub(int a, int b) { return a - b; }\n"
+                                "int bar(int x, int y) { return sub(x, y); }\n",
+                                CBM_LANG_C, "t", "foo.c");
+    ASSERT_NOT_NULL(rc);
+    ASSERT_FALSE(rc->has_error);
+    ASSERT(has_call_exact(rc, "sub"));
+    cbm_free_result(rc);
+
+    CBMFileResult *rcpp = extract("int sub(int a, int b) { return a - b; }\n"
+                                  "int bar(int x, int y) { return sub(x, y); }\n",
+                                  CBM_LANG_CPP, "t", "foo.cpp");
+    ASSERT_NOT_NULL(rcpp);
+    ASSERT_FALSE(rcpp->has_error);
+    ASSERT(has_call_exact(rcpp, "sub"));
+    cbm_free_result(rcpp);
+    PASS();
+}
+
 /* ── ArkTS (HarmonyOS .ets) ─────────────────────────────────────── */
 
 TEST(arkts_component_struct) {
@@ -14476,6 +14523,30 @@ TEST(complexity_delegation_receivers_not_recursive_issue876) {
     PASS();
 }
 
+/* C++ comparison operators emit synthetic candidate calls with
+ * requires_lsp_resolution=true; they must NOT be flagged as self_recursive or
+ * unguarded_recursion. */
+TEST(complexity_cpp_operator_not_self_recursive) {
+    CBMFileResult *r = extract("struct Box {\n"
+                               "    int a;\n"
+                               "    bool operator<(const Box& o) const { return a < o.a; }\n"
+                               "    bool operator>(const Box& o) const { return a > o.a; }\n"
+                               "};\n",
+                               CBM_LANG_CPP, "t", "box.hpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    const CBMDefinition *op_lt = find_def(r, "operator<");
+    const CBMDefinition *op_gt = find_def(r, "operator>");
+    ASSERT_NOT_NULL(op_lt);
+    ASSERT_NOT_NULL(op_gt);
+    ASSERT_FALSE(op_lt->is_recursive);
+    ASSERT_FALSE(op_lt->unguarded_recursion);
+    ASSERT_FALSE(op_gt->is_recursive);
+    ASSERT_FALSE(op_gt->unguarded_recursion);
+    cbm_free_result(r);
+    PASS();
+}
+
 /* Deep chained member access + parameter count structure smells. */
 TEST(complexity_access_depth_and_params) {
     CBMFileResult *r = extract("package p\n"
@@ -14549,6 +14620,56 @@ static char *build_wide_branch_fn(int n) {
     }
     snprintf(src + pos, cap - pos, "}\n");
     return src;
+}
+
+TEST(complexity_switch_flat_cognitive) {
+    const char *src = "int dispatch_foo(int x) {\n"
+                      "    switch (x) {\n"
+                      "    case 0: return 0;\n"
+                      "    case 1: return 1;\n"
+                      "    case 2: return 2;\n"
+                      "    case 3: return 3;\n"
+                      "    case 4: return 4;\n"
+                      "    case 5: return 5;\n"
+                      "    case 6: return 6;\n"
+                      "    case 7: return 7;\n"
+                      "    case 8: return 8;\n"
+                      "    case 9: return 9;\n"
+                      "    default: return -1;\n"
+                      "    }\n"
+                      "}\n";
+    CBMFileResult *r = extract(src, CBM_LANG_CPP, "t", "foo.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    const CBMDefinition *d = find_def(r, "dispatch_foo");
+    ASSERT_NOT_NULL(d);
+    /* cyclomatic counts switch + each case/default */
+    ASSERT_GTE(d->complexity, 11);
+    /* Sonar/Campbell: entire flat switch is +1 cognitive */
+    ASSERT_EQ(d->cognitive, 1);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(complexity_switch_nested_if_cognitive) {
+    const char *src = "int dispatch_bar(int x, int y) {\n"
+                      "    switch (x) {\n"
+                      "    case 0: return 0;\n"
+                      "    case 1:\n"
+                      "        if (y > 0) return 1;\n"
+                      "        return 2;\n"
+                      "    default: return -1;\n"
+                      "    }\n"
+                      "}\n";
+    CBMFileResult *r = extract(src, CBM_LANG_CPP, "t", "bar.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    const CBMDefinition *d = find_def(r, "dispatch_bar");
+    ASSERT_NOT_NULL(d);
+    /* switch (+1, depth 0->1) + nested if (+2 = 1+1) = 3 */
+    ASSERT_EQ(d->cognitive, 3);
+    cbm_free_result(r);
+    PASS();
 }
 
 TEST(complexity_wide_body_exceeds_old_stack_cap) {
@@ -25624,6 +25745,8 @@ SUITE(extraction) {
     RUN_TEST(extract_proto_http_route_issue3118);
     RUN_TEST(extract_proto_http_route_no_fabrication_issue3118);
     RUN_TEST(solidity_modifier_decorator);
+    RUN_TEST(solidity_math_calls_not_dropped);
+    RUN_TEST(c_cpp_sub_call_not_dropped);
     RUN_TEST(arkts_component_struct);
     RUN_TEST(arkts_exported_struct_decorators);
     RUN_TEST(arkts_member_decorators);
@@ -25695,8 +25818,11 @@ SUITE(extraction) {
     RUN_TEST(complexity_chained_receiver_not_self);
     RUN_TEST(complexity_go_method_receiver_self_recursion);
     RUN_TEST(complexity_delegation_receivers_not_recursive_issue876);
+    RUN_TEST(complexity_cpp_operator_not_self_recursive);
     RUN_TEST(complexity_access_depth_and_params);
     RUN_TEST(walk_defs_wide_file_extracts_every_definition);
+    RUN_TEST(complexity_switch_flat_cognitive);
+    RUN_TEST(complexity_switch_nested_if_cognitive);
     RUN_TEST(complexity_wide_body_exceeds_old_stack_cap);
     RUN_TEST(count_branching_wide_body_exceeds_old_stack_cap);
     RUN_TEST(body_tokens_wide_body_samples_from_the_start);
