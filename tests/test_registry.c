@@ -722,6 +722,41 @@ TEST(resolve_same_module_only_on_self_receiver) {
     PASS();
 }
 
+/* Qualified `::` callees (Rust `submod::update`, C++ `other_ns::helper`) must
+ * not fall back to a bare same-module symbol of the same tail name; only
+ * `self::` / `Self::` may match the caller's own module. */
+TEST(resolve_same_module_skips_qualified_colon_callee) {
+    cbm_registry_t *r = cbm_registry_new();
+    /* Rust: caller module defines `update` and `local_fn`; sibling `submod` defines `update`. */
+    cbm_registry_add(r, "update", "proj.app.update", "Function", false);
+    cbm_registry_add(r, "update", "proj.app.submod.update", "Function", false);
+    cbm_registry_add(r, "local_fn", "proj.app.local_fn", "Function", false);
+    /* C++: caller module defines `helper`; `other_ns` defines `helper`. */
+    cbm_registry_add(r, "helper", "proj.mod_a.helper", "Function", false);
+    cbm_registry_add(r, "helper", "proj.other_ns.helper", "Function", false);
+
+    cbm_resolution_t rs_res = cbm_registry_resolve_call_lang(r, "submod::update", "proj.app", NULL,
+                                                             NULL, 0, CBM_LANG_RUST);
+    ASSERT_STR_EQ(rs_res.qualified_name, "proj.app.submod.update");
+
+    cbm_resolution_t cpp_res = cbm_registry_resolve_call_lang(r, "other_ns::helper", "proj.mod_a",
+                                                              NULL, NULL, 0, CBM_LANG_CPP);
+    ASSERT_STR_EQ(cpp_res.qualified_name, "proj.other_ns.helper");
+
+    cbm_resolution_t self_res = cbm_registry_resolve_call_lang(r, "self::local_fn", "proj.app",
+                                                               NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_STR_EQ(self_res.qualified_name, "proj.app.local_fn");
+    ASSERT_STR_EQ(self_res.strategy, "same_module");
+
+    cbm_resolution_t self_type_res = cbm_registry_resolve_call_lang(
+        r, "Self::local_fn", "proj.app", NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_STR_EQ(self_type_res.qualified_name, "proj.app.local_fn");
+    ASSERT_STR_EQ(self_type_res.strategy, "same_module");
+
+    cbm_registry_free(r);
+    PASS();
+}
+
 /* #1128: the guard's binding facts, its keep cases and its language gate. */
 TEST(suppress_same_module_bound_receiver_binding_facts) {
     const CBMLanguage ts = CBM_LANG_TYPESCRIPT;
@@ -5714,6 +5749,7 @@ SUITE(registry) {
     RUN_TEST(resolve_same_module_index_owner_record);
     RUN_TEST(resolve_same_module_index_answer_needs_callers_node);
     RUN_TEST(resolve_same_module_only_on_self_receiver);
+    RUN_TEST(resolve_same_module_skips_qualified_colon_callee);
     RUN_TEST(suppress_same_module_bound_receiver_binding_facts);
     RUN_TEST(resolve_qualified_disambiguates_same_name);
     RUN_TEST(resolve_qualified_ambiguous_tail_falls_through);

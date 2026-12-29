@@ -3609,8 +3609,18 @@ static cbm_resolution_t resolve_same_module(const cbm_registry_t *r, const char 
             return (cbm_resolution_t){stored_key, "same_module", CONF_SAME_MODULE, REG_RESOLVED};
     }
     stored_key = same_module_owned(r, module_qn, scope_len, callee_name, index_scope, file_lang);
-    if (!stored_key && suffix && suffix[0])
-        stored_key = same_module_owned(r, module_qn, scope_len, suffix, index_scope, file_lang);
+    if (!stored_key && suffix && suffix[0]) {
+        /* A `::`-qualified callee (`submod::update`, `ns::helper`) names a
+         * different scope unless prefixed with `self::` or `Self::`; skip the
+         * bare-suffix fallback so it falls through to qualified_suffix. */
+        const char *colons = callee_name ? strstr(callee_name, "::") : NULL;
+        bool qualified_scope =
+            colons && colons < suffix &&
+            strncmp(callee_name, "self::", sizeof("self::") - SKIP_ONE) != 0 &&
+            strncmp(callee_name, "Self::", sizeof("Self::") - SKIP_ONE) != 0;
+        if (!qualified_scope)
+            stored_key = same_module_owned(r, module_qn, scope_len, suffix, index_scope, file_lang);
+    }
     if (stored_key)
         return (cbm_resolution_t){stored_key, "same_module", CONF_SAME_MODULE, REG_RESOLVED};
     return empty_result();
