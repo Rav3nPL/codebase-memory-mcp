@@ -2896,8 +2896,15 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      of `map` on it is one of the language and no longer listed as unresolved.
  *      An index built before lists those calls for its unchanged files, so it
  *      rebuilds once on upgrade.
+ *  92: Cross-language call resolution and extraction fixes: unique_name unknown
+ *      receiver / Rust primitive / C++ field / Solidity builtin precision,
+ *      same_module `::` qualifier handling, generic_keywords cleanup, C++ LSP
+ *      field/cast/Pimpl/nested-struct receivers, Rust macro arg calls, and C++
+ *      grammar coverage (`->*`, Qt signals/slots/emit, macro strings/typedefs/loops).
+ *      Indexes built before keep stale extractions on unchanged files, so they
+ *      rebuild once on upgrade (preserving ADRs).
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 91 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 92 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
