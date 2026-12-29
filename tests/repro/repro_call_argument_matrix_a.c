@@ -828,8 +828,8 @@ SEMANTIC_CASE(scss, SCSS, "main.scss",
  * the module resolver (pass_terraform.c) and extracts no generic calls or
  * usages (probe_terraform_module_files_extract_no_generic_refs); the generic
  * HCL behaviour checked here is that of every other HCL file. */
-NATIVE_SCOPE_CASE(hcl, HCL, "main.hcl", "locals {\n  watched = [1]\n  result = length(watched)\n}\n",
-                  "function_call",
+NATIVE_SCOPE_CASE(hcl, HCL, "main.hcl",
+                  "locals {\n  watched = [1]\n  result = length(watched)\n}\n", "function_call",
                   "HCL exposes built-in function applications but cannot declare user routines, "
                   "so local-expression references use exact global counts",
                   "length", NULL, "watched", NULL, NULL,
@@ -838,18 +838,20 @@ NATIVE_SCOPE_CASE(hcl, HCL, "main.hcl", "locals {\n  watched = [1]\n  result = l
 
 /* This known-valid PL/pgSQL shape exercises the grammar-real `invocation` node.
  * The registered `function_call` spelling remains covered as a stale manifest
- * defect; SQL `command` is separately classified NOT_A_CALL. */
+ * defect; SQL `command` is separately classified NOT_A_CALL. (Dollar-quoted
+ * `AS $$ ... $$` bodies are kept opaque in the grammar to stay under
+ * tree-sitter's UINT16_MAX action limit and re-parsed in cbm.c.) */
 NATIVE_SCOPE_CASE(sql, SQL, "argument.sql",
-                  "CREATE FUNCTION accept(value integer) RETURNS integer AS $$\n"
-                  "BEGIN\n  RETURN value;\nEND;\n$$ LANGUAGE plpgsql;\n"
-                  "CREATE FUNCTION argument(handler integer) RETURNS integer AS $$\n"
-                  "BEGIN\n  RETURN accept(handler);\nEND;\n$$ LANGUAGE plpgsql;\n",
+                  "CREATE FUNCTION accept(value integer) RETURNS integer AS\n"
+                  "BEGIN\n  RETURN value\nEND LANGUAGE plpgsql;\n"
+                  "CREATE FUNCTION argument(handler integer) RETURNS integer AS\n"
+                  "BEGIN\n  RETURN accept(handler)\nEND LANGUAGE plpgsql;\n",
                   "invocation",
                   "SQL create_function supplies an enclosing callable, so definitions and "
                   "caller-qualified references are exact",
                   "accept", "argument", "handler", "argument", "accept",
-                  "CREATE FUNCTION bare(handler integer) RETURNS integer AS $$\n"
-                  "BEGIN\n  RETURN handler;\nEND;\n$$ LANGUAGE plpgsql;\n",
+                  "CREATE FUNCTION bare(handler integer) RETURNS integer AS\n"
+                  "BEGIN\n  RETURN handler\nEND LANGUAGE plpgsql;\n",
                   "bare.sql", "bare", "handler", "bare", 1, "identifier", "handler", 2, 2, 1, 0);
 
 SEMANTIC_CASE(clojure, CLOJURE, "main.clj",

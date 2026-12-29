@@ -1362,8 +1362,8 @@ TEST(golsp_crossfile_aliased_field_requal) {
         for (int i = 0; i < out.count; i++) {
             const CBMResolvedCall *rc = &out.items[i];
             printf("    %s -> %s [%s %.2f]\n", rc->caller_qn ? rc->caller_qn : "(null)",
-                   rc->callee_qn ? rc->callee_qn : "(null)",
-                   rc->strategy ? rc->strategy : "(null)", rc->confidence);
+                   rc->callee_qn ? rc->callee_qn : "(null)", rc->strategy ? rc->strategy : "(null)",
+                   rc->confidence);
         }
     }
     ASSERT_GTE(svc_idx, 0);
@@ -1987,8 +1987,9 @@ TEST(golsp_composite_literal_callable_ref) {
         }
     }
     if (found != 1) {
-        printf("  expected 1 CBM_RESOLVED_CALL_REFERENCE main -> Limiter.allow, got %d (total %d)\n",
-               found, r->resolved_calls.count);
+        printf(
+            "  expected 1 CBM_RESOLVED_CALL_REFERENCE main -> Limiter.allow, got %d (total %d)\n",
+            found, r->resolved_calls.count);
         for (int i = 0; i < r->resolved_calls.count; i++) {
             const CBMResolvedCall *rc = &r->resolved_calls.items[i];
             printf("    kind=%d %s -> %s [%s %.2f]\n", (int)rc->kind,

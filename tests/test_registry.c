@@ -8,8 +8,8 @@
 #include "test_helpers.h"
 #include "pipeline/pipeline.h"
 #include "pipeline/pipeline_internal.h" /* cbm_python_import_binding_contradicts (#2127) */
-#include "cbm.h"     /* cbm_extract_test_mark_typed_only */
-#include "sqlite3.h" /* the indexed graph, read back */
+#include "cbm.h"                        /* cbm_extract_test_mark_typed_only */
+#include "sqlite3.h"                    /* the indexed graph, read back */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -748,8 +748,8 @@ TEST(resolve_same_module_skips_qualified_colon_callee) {
     ASSERT_STR_EQ(self_res.qualified_name, "proj.app.local_fn");
     ASSERT_STR_EQ(self_res.strategy, "same_module");
 
-    cbm_resolution_t self_type_res = cbm_registry_resolve_call_lang(
-        r, "Self::local_fn", "proj.app", NULL, NULL, 0, CBM_LANG_RUST);
+    cbm_resolution_t self_type_res = cbm_registry_resolve_call_lang(r, "Self::local_fn", "proj.app",
+                                                                    NULL, NULL, 0, CBM_LANG_RUST);
     ASSERT_STR_EQ(self_type_res.qualified_name, "proj.app.local_fn");
     ASSERT_STR_EQ(self_type_res.strategy, "same_module");
 
@@ -1154,8 +1154,8 @@ TEST(resolve_unresolved) {
 TEST(visual_basic_call_resolution_is_case_insensitive) {
     cbm_registry_t *r = cbm_registry_new();
     ASSERT_NOT_NULL(r);
-    cbm_registry_add_lang(r, "Calculate", "proj.Worker.Calculate", "Method",
-                          CBM_LANG_VISUALBASIC, false);
+    cbm_registry_add_lang(r, "Calculate", "proj.Worker.Calculate", "Method", CBM_LANG_VISUALBASIC,
+                          false);
     cbm_resolution_t res =
         cbm_registry_resolve_call_scoped(r, "CALCULATE", "proj.Worker", NULL, NULL, 0,
                                          CBM_LANG_VISUALBASIC, "proj.Worker.Run", false);
@@ -1409,8 +1409,8 @@ TEST(resolve_past_cap_rust_dependency_root_abstains_issue2924) {
     cbm_registry_add(r, "new", "proj.loom.shim.AtomicUsize.new", "Method", false);
     cbm_registry_add(r, "new", "proj.shapes.Square.new", "Method", false);
     /* The project's own namespaces, as the caller reaches them. */
-    ASSERT_TRUE(unresolved(
-        cbm_registry_resolve_lang(r, "AtomicUsize::new", "proj.sync.x", NULL, NULL, 0, CBM_LANG_RUST)));
+    ASSERT_TRUE(unresolved(cbm_registry_resolve_lang(r, "AtomicUsize::new", "proj.sync.x", NULL,
+                                                     NULL, 0, CBM_LANG_RUST)));
     ASSERT_TRUE(unresolved(cbm_registry_resolve_lang(r, "atomic::AtomicUsize::new", "proj.sync.x",
                                                      NULL, NULL, 0, CBM_LANG_RUST)));
     ASSERT_TRUE(resolves_to(cbm_registry_resolve_lang(r, "shapes::Square::new", "proj.app.run",
@@ -1474,8 +1474,8 @@ TEST(resolve_past_cap_go_external_package_abstains_issue2924) {
     /* `http.Get` on net/http, with a project package of the same name. */
     cbm_registry_t *r = crowded_registry("Get", "Function");
     cbm_registry_add(r, "Get", "proj.internal.http.Get", "Function", false);
-    ASSERT_TRUE(unresolved(cbm_registry_resolve_lang(r, "http.Get", "proj.cmd.main", NULL, NULL, 0,
-                                                     CBM_LANG_GO)));
+    ASSERT_TRUE(unresolved(
+        cbm_registry_resolve_lang(r, "http.Get", "proj.cmd.main", NULL, NULL, 0, CBM_LANG_GO)));
     /* From inside that package's own tree it is the project's. */
     ASSERT_TRUE(resolves_to(cbm_registry_resolve_lang(r, "http.Get", "proj.internal.http.client",
                                                       NULL, NULL, 0, CBM_LANG_GO),
@@ -1488,13 +1488,12 @@ TEST(resolve_past_cap_ruby_external_constant_abstains_issue2924) {
     /* A gem's `Faraday::Connection.new` against a project shim that ends alike. */
     cbm_registry_t *r = crowded_registry("new", "Method");
     cbm_registry_add(r, "new", "proj.lib.shim.Faraday.Connection.new", "Method", false);
-    ASSERT_TRUE(unresolved(cbm_registry_resolve_lang(r, "Faraday::Connection.new",
-                                                     "proj.app.client", NULL, NULL, 0,
-                                                     CBM_LANG_RUBY)));
-    ASSERT_TRUE(resolves_to(cbm_registry_resolve_lang(r, "Faraday::Connection.new",
-                                                      "proj.lib.shim.client", NULL, NULL, 0,
-                                                      CBM_LANG_RUBY),
-                            "proj.lib.shim.Faraday.Connection.new"));
+    ASSERT_TRUE(unresolved(cbm_registry_resolve_lang(
+        r, "Faraday::Connection.new", "proj.app.client", NULL, NULL, 0, CBM_LANG_RUBY)));
+    ASSERT_TRUE(
+        resolves_to(cbm_registry_resolve_lang(r, "Faraday::Connection.new", "proj.lib.shim.client",
+                                              NULL, NULL, 0, CBM_LANG_RUBY),
+                    "proj.lib.shim.Faraday.Connection.new"));
     cbm_registry_free(r);
     PASS();
 }
@@ -2616,8 +2615,8 @@ TEST(registry_rust_external_crate_path_refuses_suffix_match) {
     cbm_registry_add_lang(r, "from", "proj.ui.widget.Widget.from", "Method", CBM_LANG_RUST, false);
     cbm_registry_add_lang(r, "from", "proj.net.packet.Packet.from", "Method", CBM_LANG_RUST, false);
 
-    cbm_resolution_t res = cbm_registry_resolve_call_lang(r, "third_party::PubKey::from", mod,
-                                                          NULL, NULL, 0, CBM_LANG_RUST);
+    cbm_resolution_t res = cbm_registry_resolve_call_lang(r, "third_party::PubKey::from", mod, NULL,
+                                                          NULL, 0, CBM_LANG_RUST);
     ASSERT_TRUE(gate_empty(&res));
 
     res = cbm_registry_resolve_call_lang(r, "third_party::sub::PubKey::from", mod, NULL, NULL, 0,
@@ -3056,8 +3055,7 @@ TEST(typed_only_companion_member_is_a_miss_in_scala_probes) {
     cbm_registry_add_lang(r, "Pal", "proj.m.Pal.Pal", "Class", CBM_LANG_SCALA, false);
     cbm_registry_add_lang(r, "Pal", "proj.m.Pal.Pal#object", "Class", CBM_LANG_SCALA, false);
     cbm_registry_add_lang(r, "make", "proj.m.Pal.Pal.make", "Method", CBM_LANG_SCALA, false);
-    cbm_registry_add_lang(r, "make", "proj.m.Pal.Pal#object.make", "Method", CBM_LANG_SCALA,
-                          false);
+    cbm_registry_add_lang(r, "make", "proj.m.Pal.Pal#object.make", "Method", CBM_LANG_SCALA, false);
     const char *keys[] = {"Owner", "Pal"};
     const char *vals[] = {"proj.m.Owner.Owner", "proj.m.Pal.Pal"};
     /* import map */
@@ -3866,8 +3864,7 @@ TEST(resolve_scala_object_fence_does_not_reorder_ties) {
     cbm_registry_add_lang(r, "Signed", "proj.ring.Signed.Signed", "Class", CBM_LANG_SCALA, false);
     cbm_registry_add_lang(r, "Signed", "proj.ring.Signed.Signed#object", "Class", CBM_LANG_SCALA,
                           false);
-    cbm_registry_add_lang(r, "abs", "proj.ring.Signed.Signed.abs", "Method", CBM_LANG_SCALA,
-                          false);
+    cbm_registry_add_lang(r, "abs", "proj.ring.Signed.Signed.abs", "Method", CBM_LANG_SCALA, false);
     cbm_registry_add_lang(r, "abs", "proj.ring.Signed.Signed#object.forGroup.abs", "Method",
                           CBM_LANG_SCALA, false);
     cbm_resolution_t res = cbm_registry_resolve(r, "ev.abs", "proj.laws.OrderLaws", NULL, NULL, 0);
@@ -5090,11 +5087,11 @@ static int tmb_calls(const char *db, const char *src, const char *dst) {
 /* The marked node is there and carries the mark; no CALLS edge reaches it by
  * name; the partner's does. */
 static bool tmb_expect(const char *db, const char *when) {
-    int marked = tmb_int(db,
-                         "SELECT count(*) FROM nodes WHERE name = ?1 AND "
-                         "instr(properties, '\"" CBM_PROP_TYPED_ONLY "\":\"" CBM_TYPED_ONLY_TRUE
-                         "\"') > 0",
-                         "tmb_helper", NULL);
+    int marked =
+        tmb_int(db,
+                "SELECT count(*) FROM nodes WHERE name = ?1 AND "
+                "instr(properties, '\"" CBM_PROP_TYPED_ONLY "\":\"" CBM_TYPED_ONLY_TRUE "\"') > 0",
+                "tmb_helper", NULL);
     int helper = tmb_calls(db, "tmb_use", "tmb_helper");
     int other = tmb_calls(db, "tmb_use", "tmb_other");
     bool ok = marked == 1 && helper == 0 && other == 1;
@@ -5156,14 +5153,17 @@ TEST(typed_only_mark_holds_on_incremental_routes) {
      * a.lua is not extracted again in either route below, so its node's stored
      * mark is all the route has. */
     int full_rc = tmb_index(dir, db, "1");
-    tmb_write(dir, "b.lua", "function tmb_use()\n  local x = 0\n"
-                            "  return tmb_helper() + tmb_other() + x\nend\n");
+    tmb_write(dir, "b.lua",
+              "function tmb_use()\n  local x = 0\n"
+              "  return tmb_helper() + tmb_other() + x\nend\n");
     int delta_rc = tmb_index(dir, db, "1");
     cbm_incremental_route_t delta_route = cbm_pipeline_incremental_test_last_route();
     bool delta = delta_rc == 0 && tmb_expect(db, "incremental, closure delta");
     /* The stored graph's registry (registry_visitor), forced. */
-    tmb_write(dir, "b.lua", "-- edited\n" "function tmb_use()\n"
-                            "  return tmb_helper() + tmb_other()\nend\n");
+    tmb_write(dir, "b.lua",
+              "-- edited\n"
+              "function tmb_use()\n"
+              "  return tmb_helper() + tmb_other()\nend\n");
     cbm_pipeline_incremental_test_force_legacy_partial_once();
     int legacy_rc = tmb_index(dir, db, "1");
     cbm_incremental_route_t legacy_route = cbm_pipeline_incremental_test_last_route();
@@ -5245,11 +5245,11 @@ TEST(typed_only_mark_blinds_override_matching) {
     cbm_extract_test_mark_typed_only(mark);
     int rc = tmb_index(dir, db, "1");
     cbm_extract_test_mark_typed_only(NULL);
-    int marked = tmb_int(db,
-                         "SELECT count(*) FROM nodes WHERE qualified_name LIKE '%' || ?1 AND "
-                         "instr(properties, '\"" CBM_PROP_TYPED_ONLY "\":\"" CBM_TYPED_ONLY_TRUE
-                         "\"') > 0",
-                         ".Mid.run", NULL);
+    int marked =
+        tmb_int(db,
+                "SELECT count(*) FROM nodes WHERE qualified_name LIKE '%' || ?1 AND "
+                "instr(properties, '\"" CBM_PROP_TYPED_ONLY "\":\"" CBM_TYPED_ONLY_TRUE "\"') > 0",
+                ".Mid.run", NULL);
     int impl_base = tmb_overrides(db, ".Impl.run", ".Base.run");
     int impl_mid = tmb_overrides(db, ".Impl.run", ".Mid.run");
     int mid_base = tmb_overrides(db, ".Mid.run", ".Base.run");
@@ -5317,7 +5317,8 @@ TEST(typed_only_mark_blinds_route_handlers) {
         ASSERT_EQ(cbm_mkdir(sub), 0);
     }
     tmb_write(dir, "src/routes/blog/+page.server.js", "export function load() {\n  return 1;\n}\n");
-    tmb_write(dir, "src/routes/about/+page.server.js", "export function load() {\n  return 2;\n}\n");
+    tmb_write(dir, "src/routes/about/+page.server.js",
+              "export function load() {\n  return 2;\n}\n");
     snprintf(db, sizeof(db), "%s.db", dir);
     static const char *const mark[] = {"blog.+page.server.load", NULL};
     cbm_extract_test_mark_typed_only(mark);
@@ -5447,11 +5448,11 @@ static int tmb_scala_index(char *dir, size_t dir_cap, char *db, size_t db_cap) {
 /* The marked node exists, and the name chain, deciding where the layer
  * gives no answer (Inner4), is blind to it and binds its unmarked partner. */
 static bool tmb_scala_names_blind(const char *db) {
-    int marked = tmb_int(db,
-                         "SELECT count(*) FROM nodes WHERE name = ?1 AND "
-                         "instr(properties, '\"" CBM_PROP_TYPED_ONLY "\":\"" CBM_TYPED_ONLY_TRUE
-                         "\"') > 0",
-                         "topFn", NULL);
+    int marked =
+        tmb_int(db,
+                "SELECT count(*) FROM nodes WHERE name = ?1 AND "
+                "instr(properties, '\"" CBM_PROP_TYPED_ONLY "\":\"" CBM_TYPED_ONLY_TRUE "\"') > 0",
+                "topFn", NULL);
     int inner_marked = tmb_calls_by(db, "Inner4.go", "topFn", NULL);
     int inner_other = tmb_calls_by(db, "Inner4.go", "topOther", NULL);
     int inner_other_layer = tmb_calls_by(db, "Inner4.go", "topOther", "import_scope") +
@@ -5534,53 +5535,53 @@ TEST(cpp_bare_method_call_policy_issue3475) {
                          "{}");
 
     /* Unrelated class method via unique_name or suffix_match -> drop */
-    ASSERT_TRUE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "free", "Method", "proj.reader.Reader.Done",
-        "proj.traits.QueueTraits.free", "unique_name"));
-    ASSERT_TRUE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "free", "Method", "proj.reader.Reader.Done",
-        "proj.traits.QueueTraits.free", "suffix_match"));
+    ASSERT_TRUE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "free", "Method",
+                                                  "proj.reader.Reader.Done",
+                                                  "proj.traits.QueueTraits.free", "unique_name"));
+    ASSERT_TRUE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "free", "Method",
+                                                  "proj.reader.Reader.Done",
+                                                  "proj.traits.QueueTraits.free", "suffix_match"));
     /* Free function calling unrelated class method -> drop */
-    ASSERT_TRUE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "free", "Method", "proj.reader.free_func",
-        "proj.traits.QueueTraits.free", "unique_name"));
+    ASSERT_TRUE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "free", "Method",
+                                                  "proj.reader.free_func",
+                                                  "proj.traits.QueueTraits.free", "unique_name"));
 
     /* Same class -> keep */
-    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "Done", "Method", "proj.reader.Reader.Self",
-        "proj.reader.Reader.Done", "unique_name"));
+    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "Done",
+                                                   "Method", "proj.reader.Reader.Self",
+                                                   "proj.reader.Reader.Done", "unique_name"));
     /* Nested class reaching outer class -> keep */
-    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "Self", "Method", "proj.reader.Reader.Inner.InDone",
-        "proj.reader.Reader.Self", "unique_name"));
+    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "Self",
+                                                   "Method", "proj.reader.Reader.Inner.InDone",
+                                                   "proj.reader.Reader.Self", "unique_name"));
     /* Transitive derived class (Derived -> ns::Mid -> public Base<int>) -> keep */
-    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "base_helper", "Method", "proj.reader.Derived.Run",
-        "proj.base.Base.base_helper", "unique_name"));
+    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "base_helper",
+                                                   "Method", "proj.reader.Derived.Run",
+                                                   "proj.base.Base.base_helper", "unique_name"));
 
     /* Constructor call -> keep */
-    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.other", "Reader", "Method", "proj.other.Other.Make",
-        "proj.reader.Reader.Reader", "unique_name"));
+    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.other", "Reader",
+                                                   "Method", "proj.other.Other.Make",
+                                                   "proj.reader.Reader.Reader", "unique_name"));
     /* Qualified / member calls -> keep */
     ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
         gb, CBM_LANG_CPP, "proj.reader", "QueueTraits::free", "Method", "proj.reader.Reader.Qual",
         "proj.traits.QueueTraits.free", "unique_name"));
-    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "q.free", "Method", "proj.reader.Reader.Qual",
-        "proj.traits.QueueTraits.free", "unique_name"));
+    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "q.free",
+                                                   "Method", "proj.reader.Reader.Qual",
+                                                   "proj.traits.QueueTraits.free", "unique_name"));
     /* LSP-resolved edge -> keep */
-    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "free", "Method", "proj.reader.Reader.Done",
-        "proj.traits.QueueTraits.free", "lsp_override"));
+    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "free",
+                                                   "Method", "proj.reader.Reader.Done",
+                                                   "proj.traits.QueueTraits.free", "lsp_override"));
     /* Namespace function stored as Method (#3474: no type-like node named myns) -> keep */
-    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "ns_fn", "Method", "proj.reader.Reader.Done",
-        "proj.reader.myns.ns_fn", "unique_name"));
+    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "ns_fn",
+                                                   "Method", "proj.reader.Reader.Done",
+                                                   "proj.reader.myns.ns_fn", "unique_name"));
     /* Non-Method target or non-C++ language -> keep */
-    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(
-        gb, CBM_LANG_CPP, "proj.reader", "free", "Function", "proj.reader.Reader.Done",
-        "proj.traits.QueueTraits.free", "unique_name"));
+    ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_CPP, "proj.reader", "free",
+                                                   "Function", "proj.reader.Reader.Done",
+                                                   "proj.traits.QueueTraits.free", "unique_name"));
     ASSERT_FALSE(cbm_cpp_suppress_bare_method_call(gb, CBM_LANG_JAVA, "proj.reader", "free",
                                                    "Method", "proj.reader.Reader.Done",
                                                    "proj.traits.QueueTraits.free", "unique_name"));

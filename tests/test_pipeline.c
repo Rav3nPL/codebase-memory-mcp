@@ -158,8 +158,8 @@ TEST(pipeline_background_worker_policy_preserves_overrides) {
                    cbm_pipeline_worker_count(background) == 3;
 
     cbm_setenv("CBM_INDEX_SINGLE_THREAD", "1", 1);
-    bool recovery_override = cbm_pipeline_worker_count(foreground) == 1 &&
-                             cbm_pipeline_worker_count(background) == 1;
+    bool recovery_override =
+        cbm_pipeline_worker_count(foreground) == 1 && cbm_pipeline_worker_count(background) == 1;
 
     cbm_pipeline_free(foreground);
     cbm_pipeline_free(background);
@@ -7004,7 +7004,6 @@ TEST(pipeline_cpp_bare_call_unclean_facts_keep_issue3475) {
     PASS();
 }
 
-
 typedef struct {
     int run_rc;
     bool store_opened;
@@ -9253,10 +9252,11 @@ TEST(incremental_docker_context_pair_deleted_takes_the_full_route) {
     if (!cbm_mkdtemp(tmp)) {
         FAIL("tmpdir");
     }
-    write_temp_file(tmp, "svc/Dockerfile", "FROM alpine:3.20\n"
-                                           "COPY both.sh /both.sh\n"
-                                           "COPY entry.sh /entry.sh\n"
-                                           "COPY twin.sh /twin.sh\n");
+    write_temp_file(tmp, "svc/Dockerfile",
+                    "FROM alpine:3.20\n"
+                    "COPY both.sh /both.sh\n"
+                    "COPY entry.sh /entry.sh\n"
+                    "COPY twin.sh /twin.sh\n");
     write_temp_file(tmp, "svc/entry.sh", "#!/bin/sh\necho entry\n");
     write_temp_file(tmp, "svc/both.sh", "#!/bin/sh\necho svc\n");
     write_temp_file(tmp, "both.sh", "#!/bin/sh\necho root\n");
@@ -9335,18 +9335,20 @@ TEST(incremental_docker_context_directory_deleted_takes_the_full_route) {
     if (!cbm_mkdtemp(tmp)) {
         FAIL("tmpdir");
     }
-    write_temp_file(tmp, "svc/Dockerfile", "FROM alpine:3.20\n"
-                                           "COPY conf.sh /etc/conf.sh\n"
-                                           "COPY a.sh /a.sh\n"
-                                           "COPY b.sh /b.sh\n");
+    write_temp_file(tmp, "svc/Dockerfile",
+                    "FROM alpine:3.20\n"
+                    "COPY conf.sh /etc/conf.sh\n"
+                    "COPY a.sh /a.sh\n"
+                    "COPY b.sh /b.sh\n");
     write_temp_file(tmp, "conf.sh", "#!/bin/sh\necho root\n");
     write_temp_file(tmp, "a.sh", "#!/bin/sh\necho a\n");
     write_temp_file(tmp, "b.sh", "#!/bin/sh\necho b\n");
     write_temp_file(tmp, "svc/conf.sh/part.sh", "#!/bin/sh\necho part\n");
-    write_temp_file(tmp, "app/Dockerfile", "FROM alpine:3.20\n"
-                                           "COPY tool.sh /etc/tool.sh\n"
-                                           "COPY c.sh /c.sh\n"
-                                           "COPY d.sh /d.sh\n");
+    write_temp_file(tmp, "app/Dockerfile",
+                    "FROM alpine:3.20\n"
+                    "COPY tool.sh /etc/tool.sh\n"
+                    "COPY c.sh /c.sh\n"
+                    "COPY d.sh /d.sh\n");
     write_temp_file(tmp, "app/tool.sh", "#!/bin/sh\necho app\n");
     write_temp_file(tmp, "app/c.sh", "#!/bin/sh\necho c\n");
     write_temp_file(tmp, "app/d.sh", "#!/bin/sh\necho d\n");
@@ -9417,8 +9419,9 @@ TEST(incremental_docker_copy_reference_follows_edits) {
     if (!cbm_mkdtemp(tmp)) {
         FAIL("tmpdir");
     }
-    write_temp_file(tmp, "Dockerfile", "FROM alpine:3.20\n"
-                                       "COPY entry.sh /entry.sh\n");
+    write_temp_file(tmp, "Dockerfile",
+                    "FROM alpine:3.20\n"
+                    "COPY entry.sh /entry.sh\n");
     write_temp_file(tmp, "entry.sh", "#!/bin/sh\necho entry\n");
     write_temp_file(tmp, "tool.sh", "#!/bin/sh\necho tool\n");
     char db_path[512];
@@ -9440,17 +9443,19 @@ TEST(incremental_docker_copy_reference_follows_edits) {
     int refs_target = k8s_inc_count(db_path, refs);
     int entry_target = k8s_inc_count(db_path, to_entry);
 
-    write_temp_file(tmp, "Dockerfile", "FROM alpine:3.20\n"
-                                       "COPY entry.sh /entry.sh\n"
-                                       "COPY tool.sh /tool.sh\n");
+    write_temp_file(tmp, "Dockerfile",
+                    "FROM alpine:3.20\n"
+                    "COPY entry.sh /entry.sh\n"
+                    "COPY tool.sh /tool.sh\n");
     int rc_gain = k8s_inc_index(tmp, db_path);
     cbm_incremental_route_t gain_route = cbm_pipeline_incremental_test_last_route();
     int refs_gain = k8s_inc_count(db_path, refs);
     int entry_gain = k8s_inc_count(db_path, to_entry);
     int tool_gain = k8s_inc_count(db_path, to_tool);
 
-    write_temp_file(tmp, "Dockerfile", "FROM alpine:3.20\n"
-                                       "COPY tool.sh /tool.sh\n");
+    write_temp_file(tmp, "Dockerfile",
+                    "FROM alpine:3.20\n"
+                    "COPY tool.sh /tool.sh\n");
     int rc_lose = k8s_inc_index(tmp, db_path);
     cbm_incremental_route_t lose_route = cbm_pipeline_incremental_test_last_route();
     int refs_lose = k8s_inc_count(db_path, refs);
@@ -9487,11 +9492,12 @@ TEST(incremental_compose_file_reference_follows_edits) {
     if (!cbm_mkdtemp(tmp)) {
         FAIL("tmpdir");
     }
-    write_temp_file(tmp, "compose.yaml", "services:\n"
-                                         "  web:\n"
-                                         "    image: nginx:1.27\n"
-                                         "    volumes:\n"
-                                         "      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n");
+    write_temp_file(tmp, "compose.yaml",
+                    "services:\n"
+                    "  web:\n"
+                    "    image: nginx:1.27\n"
+                    "    volumes:\n"
+                    "      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n");
     write_temp_file(tmp, "nginx.conf", "worker_processes 1;\n");
     write_temp_file(tmp, "extra.conf", "gzip on;\n");
     char db_path[512];
@@ -9524,11 +9530,12 @@ TEST(incremental_compose_file_reference_follows_edits) {
     int refs_back = k8s_inc_count(db_path, refs);
     int nginx_back = k8s_inc_count(db_path, to_nginx);
 
-    write_temp_file(tmp, "compose.yaml", "services:\n"
-                                         "  web:\n"
-                                         "    image: nginx:1.27\n"
-                                         "    volumes:\n"
-                                         "      - ./extra.conf:/etc/nginx/extra.conf:ro\n");
+    write_temp_file(tmp, "compose.yaml",
+                    "services:\n"
+                    "  web:\n"
+                    "    image: nginx:1.27\n"
+                    "    volumes:\n"
+                    "      - ./extra.conf:/etc/nginx/extra.conf:ro\n");
     int rc_swap = k8s_inc_index(tmp, db_path);
     int refs_swap = k8s_inc_count(db_path, refs);
     int nginx_swap = k8s_inc_count(db_path, to_nginx);
@@ -9632,12 +9639,12 @@ TEST(incremental_compose_file_reference_follows_its_file) {
 /* A Terraform file function whose file appears after the module was indexed. */
 TEST(incremental_terraform_file_reference_follows_its_file) {
     int counts[4] = {-1, -1, -1, -1};
-    int rc = incremental_file_reference_steps(
-        "infra/main.tf",
-        "locals {\n"
-        "  settings = file(\"${path.module}/late.properties\")\n"
-        "}\n",
-        NULL, NULL, "infra/late.properties", "file", counts);
+    int rc =
+        incremental_file_reference_steps("infra/main.tf",
+                                         "locals {\n"
+                                         "  settings = file(\"${path.module}/late.properties\")\n"
+                                         "}\n",
+                                         NULL, NULL, "infra/late.properties", "file", counts);
     ASSERT_EQ(rc, 0);
     ASSERT_EQ(counts[0], 0);
     ASSERT_EQ(counts[1], 1);
@@ -9658,8 +9665,8 @@ TEST(incremental_local_uses_reference_follows_its_file) {
                                               "    runs-on: ubuntu-latest\n"
                                               "    steps:\n"
                                               "      - uses: ./.github/actions/late\n",
-                                              NULL, NULL, ".github/actions/late/action.yml",
-                                              "uses", counts);
+                                              NULL, NULL, ".github/actions/late/action.yml", "uses",
+                                              counts);
     ASSERT_EQ(rc, 0);
     ASSERT_EQ(counts[0], 0);
     ASSERT_EQ(counts[1], 1);
@@ -9678,13 +9685,14 @@ TEST(incremental_local_action_pair_deleted_takes_the_full_route) {
     if (!cbm_mkdtemp(tmp)) {
         FAIL("tmpdir");
     }
-    write_temp_file(tmp, ".github/workflows/ci.yml", "name: ci\n"
-                                                     "on: [push]\n"
-                                                     "jobs:\n"
-                                                     "  build:\n"
-                                                     "    runs-on: ubuntu-latest\n"
-                                                     "    steps:\n"
-                                                     "      - uses: ./.github/actions/both\n");
+    write_temp_file(tmp, ".github/workflows/ci.yml",
+                    "name: ci\n"
+                    "on: [push]\n"
+                    "jobs:\n"
+                    "  build:\n"
+                    "    runs-on: ubuntu-latest\n"
+                    "    steps:\n"
+                    "      - uses: ./.github/actions/both\n");
     static const char action[] = "name: both\nruns:\n  using: composite\n  steps: []\n";
     write_temp_file(tmp, ".github/actions/both/action.yml", action);
     write_temp_file(tmp, ".github/actions/both/action.yaml", action);
@@ -9729,24 +9737,24 @@ TEST(incremental_local_action_pair_deleted_takes_the_full_route) {
  * indexed. */
 TEST(incremental_kustomize_file_reference_follows_its_file) {
     int counts[4] = {-1, -1, -1, -1};
-    int rc = incremental_file_reference_steps("deploy/kustomization.yaml",
-                                              "apiVersion: kustomize.config.k8s.io/v1beta1\n"
-                                              "kind: Kustomization\n"
-                                              "resources:\n"
-                                              "  - deployment.yaml\n"
-                                              "configMapGenerator:\n"
-                                              "  - name: app-config\n"
-                                              "    files:\n"
-                                              "      - late.properties\n",
-                                              "deploy/deployment.yaml",
-                                              "apiVersion: apps/v1\n"
-                                              "kind: Deployment\n"
-                                              "metadata:\n"
-                                              "  name: app\n"
-                                              "spec:\n"
-                                              "  replicas: 1\n",
-                                              "deploy/late.properties", "configMapGenerator",
-                                              counts);
+    int rc =
+        incremental_file_reference_steps("deploy/kustomization.yaml",
+                                         "apiVersion: kustomize.config.k8s.io/v1beta1\n"
+                                         "kind: Kustomization\n"
+                                         "resources:\n"
+                                         "  - deployment.yaml\n"
+                                         "configMapGenerator:\n"
+                                         "  - name: app-config\n"
+                                         "    files:\n"
+                                         "      - late.properties\n",
+                                         "deploy/deployment.yaml",
+                                         "apiVersion: apps/v1\n"
+                                         "kind: Deployment\n"
+                                         "metadata:\n"
+                                         "  name: app\n"
+                                         "spec:\n"
+                                         "  replicas: 1\n",
+                                         "deploy/late.properties", "configMapGenerator", counts);
     ASSERT_EQ(rc, 0);
     ASSERT_EQ(counts[0], 0);
     ASSERT_EQ(counts[1], 1);
@@ -9846,24 +9854,26 @@ TEST(pipeline_config_references_semantic_upgrade) {
     }
     write_temp_file(tmp, "Dockerfile", "FROM alpine:3.20\nCOPY entry.sh /entry.sh\n");
     write_temp_file(tmp, "entry.sh", "#!/bin/sh\necho entry\n");
-    write_temp_file(tmp, "compose.yaml", "services:\n"
-                                         "  web:\n"
-                                         "    image: nginx:1.27\n"
-                                         "    volumes:\n"
-                                         "      - ./nginx.conf:/etc/nginx/nginx.conf\n");
+    write_temp_file(tmp, "compose.yaml",
+                    "services:\n"
+                    "  web:\n"
+                    "    image: nginx:1.27\n"
+                    "    volumes:\n"
+                    "      - ./nginx.conf:/etc/nginx/nginx.conf\n");
     write_temp_file(tmp, "nginx.conf", "worker_processes 1;\n");
     write_temp_file(tmp, "infra/main.tf",
                     "locals {\n"
                     "  settings = file(\"${path.module}/settings.properties\")\n"
                     "}\n");
     write_temp_file(tmp, "infra/settings.properties", "first = 1\n");
-    write_temp_file(tmp, ".github/workflows/ci.yml", "name: ci\n"
-                                                     "on: [push]\n"
-                                                     "jobs:\n"
-                                                     "  build:\n"
-                                                     "    runs-on: ubuntu-latest\n"
-                                                     "    steps:\n"
-                                                     "      - uses: ./.github/actions/setup\n");
+    write_temp_file(tmp, ".github/workflows/ci.yml",
+                    "name: ci\n"
+                    "on: [push]\n"
+                    "jobs:\n"
+                    "  build:\n"
+                    "    runs-on: ubuntu-latest\n"
+                    "    steps:\n"
+                    "      - uses: ./.github/actions/setup\n");
     write_temp_file(tmp, ".github/actions/setup/action.yml",
                     "name: setup\nruns:\n  using: composite\n  steps: []\n");
     write_temp_file(tmp, "deploy/kustomization.yaml",
@@ -9875,12 +9885,13 @@ TEST(pipeline_config_references_semantic_upgrade) {
                     "  - name: app-config\n"
                     "    files:\n"
                     "      - app.properties\n");
-    write_temp_file(tmp, "deploy/deployment.yaml", "apiVersion: apps/v1\n"
-                                                   "kind: Deployment\n"
-                                                   "metadata:\n"
-                                                   "  name: app\n"
-                                                   "spec:\n"
-                                                   "  replicas: 1\n");
+    write_temp_file(tmp, "deploy/deployment.yaml",
+                    "apiVersion: apps/v1\n"
+                    "kind: Deployment\n"
+                    "metadata:\n"
+                    "  name: app\n"
+                    "spec:\n"
+                    "  replicas: 1\n");
     write_temp_file(tmp, "deploy/app.properties", "first = 1\n");
     write_temp_file(tmp, "Makefile", "all: build\n\techo all\n\nbuild:\n\techo build\n");
     char db_path[512];
@@ -9920,12 +9931,11 @@ TEST(pipeline_config_references_semantic_upgrade) {
         CBM_STORE_OK);
     cbm_store_free_coverage(coverage_rows, coverage_count);
     cbm_store_coverage_meta_clear(&meta);
-    ASSERT_EQ(cbm_store_exec(store,
-                             "DELETE FROM edges WHERE (type='REFERENCES_FILE' AND "
-                             "json_extract(properties,'$.via') IN "
-                             "('copy','volume','file','uses','configMapGenerator')) OR "
-                             "(type='DEPENDS_ON' AND "
-                             "json_extract(properties,'$.via')='prerequisite');"),
+    ASSERT_EQ(cbm_store_exec(store, "DELETE FROM edges WHERE (type='REFERENCES_FILE' AND "
+                                    "json_extract(properties,'$.via') IN "
+                                    "('copy','volume','file','uses','configMapGenerator')) OR "
+                                    "(type='DEPENDS_ON' AND "
+                                    "json_extract(properties,'$.via')='prerequisite');"),
               CBM_STORE_OK);
     cbm_store_close(store);
     int refs_13 = k8s_inc_count(db_path, refs);
@@ -14025,8 +14035,7 @@ TEST(pipeline_sweep_reclaims_orphans_of_other_projects_and_keeps_their_live_stag
     char dead[DEAD_STAGES][DEAD_TAILS][600];
     for (int s = 0; s < DEAD_STAGES; s++) {
         for (int t = 0; t < DEAD_TAILS; t++) {
-            snprintf(dead[s][t], sizeof(dead[s][t]), "%s/%s%s", tmp, dead_stages[s],
-                     dead_tails[t]);
+            snprintf(dead[s][t], sizeof(dead[s][t]), "%s/%s%s", tmp, dead_stages[s], dead_tails[t]);
             ASSERT_EQ(th_write_file(dead[s][t], "other-project-dead-bytes"), 0);
         }
     }
@@ -15240,13 +15249,14 @@ static char *dart_upgrade_calls(const char *db_path) {
 static bool dart_upgrade_stale(const char *db_path, const char *project, int version) {
     sqlite3 *raw = NULL;
     bool ok = sqlite3_open(db_path, &raw) == SQLITE_OK;
-    ok = ok && sqlite3_exec(raw,
-                            "UPDATE edges SET target_id = (SELECT id FROM nodes WHERE "
-                            "qualified_name LIKE '%.lib.tools.helper'), properties = "
-                            "json_set(properties, '$.strategy', 'suffix_match', "
-                            "'$.confidence', 0.55) WHERE type = 'CALLS' AND "
-                            "json_extract(properties, '$.strategy') = 'import_scope'",
-                            NULL, NULL, NULL) == SQLITE_OK &&
+    ok = ok &&
+         sqlite3_exec(raw,
+                      "UPDATE edges SET target_id = (SELECT id FROM nodes WHERE "
+                      "qualified_name LIKE '%.lib.tools.helper'), properties = "
+                      "json_set(properties, '$.strategy', 'suffix_match', "
+                      "'$.confidence', 0.55) WHERE type = 'CALLS' AND "
+                      "json_extract(properties, '$.strategy') = 'import_scope'",
+                      NULL, NULL, NULL) == SQLITE_OK &&
          sqlite3_changes(raw) == 1;
     sqlite3_close(raw);
     cbm_store_t *store = ok ? cbm_store_open_path(db_path) : NULL;
@@ -16085,8 +16095,8 @@ TEST(pipeline_semantic_manifest_skips_unreadable_subdirectory) {
 
     cbm_file_hash_t *manifest = NULL;
     int manifest_count = -1;
-    int rc = cbm_pipeline_build_semantic_manifest(NULL, "manifest-skip-locked", tmp, NULL, 0, NULL, 0,
-                                                  NULL, NULL, &manifest, &manifest_count);
+    int rc = cbm_pipeline_build_semantic_manifest(NULL, "manifest-skip-locked", tmp, NULL, 0, NULL,
+                                                  0, NULL, NULL, &manifest, &manifest_count);
 
     bool found_sibling_gitignore = false;
     for (int i = 0; i < manifest_count; i++) {
@@ -17291,8 +17301,8 @@ static int run_ts_crossfile_getter_fixture(bool parallel_mode) {
     bool bad_flush =
         ts_getter_call_reaches_qn(s, project, "viaFuncFieldFlush", ".Clock.flush", NULL) ||
         ts_getter_call_reaches_qn(s, project, "viaFuncFieldFlush", ".OtherClock.flush", NULL);
-    bool bad_paired_destr = ts_getter_call_reaches_qn(
-        s, project, "viaPairedDestructure", ".Svc.clock", "lsp_ts_destructured_member");
+    bool bad_paired_destr = ts_getter_call_reaches_qn(s, project, "viaPairedDestructure",
+                                                      ".Svc.clock", "lsp_ts_destructured_member");
     bool bad_paired_ref = false;
     {
         cbm_node_t *srcs = NULL;
@@ -19496,7 +19506,6 @@ TEST(pipeline_vb_index_file_self_call_binds_own_member_parallel) {
     PASS();
 }
 
-
 static int vb_assert_me_chain_refuses_name_guess(bool parallel) {
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "/tmp/cbm_vb_me_XXXXXX");
@@ -20077,8 +20086,7 @@ static int vb_assert_extension_binds(bool parallel) {
     const char *project2 = cbm_pipeline_project_name(p2);
     cbm_store_t *s2 = cbm_store_open_path(db_path);
     ASSERT_NOT_NULL(s2);
-    ASSERT_EQ(count_calls_with(s2, project2, ".Caller.Go", ".StringExtensions.RightLast", NULL),
-              1);
+    ASSERT_EQ(count_calls_with(s2, project2, ".Caller.Go", ".StringExtensions.RightLast", NULL), 1);
     ASSERT_EQ(count_calls_with(s2, project2, ".Caller.Go", ".StringExtensions.SaveAll", NULL), 1);
 
     cbm_store_close(s2);
@@ -20235,8 +20243,7 @@ static int vb_assert_unknown_instance_binds_no_extension(bool parallel) {
     cbm_pipeline_t *p = NULL;
     cbm_store_t *s = vb_run_fixture(tmp, db_path, sizeof(db_path), &project, &p, parallel);
     ASSERT_NOT_NULL(s);
-    ASSERT_EQ(count_calls_with(s, project, ".Caller.Go", ".RegistryKeyExtensions.Write", NULL),
-              0);
+    ASSERT_EQ(count_calls_with(s, project, ".Caller.Go", ".RegistryKeyExtensions.Write", NULL), 0);
 
     cbm_store_close(s);
     cbm_pipeline_free(p);
@@ -20304,9 +20311,8 @@ static int vb_assert_extension_unreadable_hierarchy(bool parallel) {
     ASSERT_NOT_NULL(s);
     /* MyForm : Form (framework) — the hierarchy is unreadable past Form, so
      * the Control extension answers by name. */
-    ASSERT_EQ(count_calls_with(s, project, ".Caller.Go", ".ControlExtensions.ScaleClientSize",
-                               NULL),
-              1);
+    ASSERT_EQ(
+        count_calls_with(s, project, ".Caller.Go", ".ControlExtensions.ScaleClientSize", NULL), 1);
     /* List is a framework type: the IEnumerable(Of String) extension answers
      * by name. */
     ASSERT_EQ(count_calls_with(s, project, ".Caller.Go", ".ControlExtensions.Join", NULL), 1);
@@ -21048,7 +21054,6 @@ static int vb_assert_extension_param_mismatch_refused(bool parallel) {
     return 0;
 }
 
-
 /* An <external> receiver (two or more unread hops: System.IO.File.Exists,
  * My.Settings.Save) knows nothing of the receiver — not even that it is an
  * instance — so no candidate answers by name, an <Extension()> one included
@@ -21552,14 +21557,15 @@ static int go_foreign_receiver_case(bool go_mod, int pad_files) {
                     "func (f *Files) Open(name string) {}\n\n"
                     "type Store interface{ Keep(id string) }\n");
     /* The one type of the project with the methods of context.Context. */
-    write_temp_file(tmp, "lib/fake/context.go",
-                    "package fake\n\n"
-                    "import \"time\"\n\n"
-                    "type Context struct{}\n\n"
-                    "func (c *Context) Deadline() (time.Time, bool) { return time.Time{}, false }\n\n"
-                    "func (c *Context) Done() <-chan struct{} { return nil }\n\n"
-                    "func (c *Context) Err() error { return nil }\n\n"
-                    "func (c *Context) Value(key any) any { return nil }\n");
+    write_temp_file(
+        tmp, "lib/fake/context.go",
+        "package fake\n\n"
+        "import \"time\"\n\n"
+        "type Context struct{}\n\n"
+        "func (c *Context) Deadline() (time.Time, bool) { return time.Time{}, false }\n\n"
+        "func (c *Context) Done() <-chan struct{} { return nil }\n\n"
+        "func (c *Context) Err() error { return nil }\n\n"
+        "func (c *Context) Value(key any) any { return nil }\n");
     write_temp_file(tmp, "lib/stock/stock.go", "package stock\n\nfunc Count() int { return 1 }\n");
     /* No project import in these two: with one, the guess is already weak. */
     write_temp_file(tmp, "svc/handler.go",
@@ -22048,11 +22054,12 @@ TEST(pipeline_rust_turbofish_call_extraction) {
                     "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
     write_temp_file(tmp, "src/lib.rs",
                     "mod emit;\nmod signal;\nmod signal_imported;\npub struct Ctx;\n");
-    write_temp_file(tmp, "src/emit/entry.rs",
-                    "use crate::Ctx;\n"
-                    "pub(crate) fn previous_verdict<const ARG: usize>(ctx: &Ctx) -> Option<i32> { None }\n"
-                    "pub(crate) fn lsm_filesystem_entry<const N: usize>(ctx: &Ctx) -> Option<i32> { None }\n"
-                    "pub(crate) fn plain(ctx: &Ctx) -> Option<i32> { None }\n");
+    write_temp_file(
+        tmp, "src/emit/entry.rs",
+        "use crate::Ctx;\n"
+        "pub(crate) fn previous_verdict<const ARG: usize>(ctx: &Ctx) -> Option<i32> { None }\n"
+        "pub(crate) fn lsm_filesystem_entry<const N: usize>(ctx: &Ctx) -> Option<i32> { None }\n"
+        "pub(crate) fn plain(ctx: &Ctx) -> Option<i32> { None }\n");
     write_temp_file(tmp, "src/emit/mod.rs",
                     "mod entry;\nmod path_walk;\n"
                     "pub(crate) use entry::{lsm_filesystem_entry, previous_verdict, plain};\n");
@@ -22082,16 +22089,16 @@ TEST(pipeline_rust_turbofish_call_extraction) {
 
     int qualified = named_edge_to_file_count(store, project, "CALLS", "task_kill",
                                              "previous_verdict", "src/emit/entry.rs");
-    int super_call = named_edge_to_file_count(store, project, "CALLS", "entry",
-                                              "previous_verdict", "src/emit/entry.rs");
+    int super_call = named_edge_to_file_count(store, project, "CALLS", "entry", "previous_verdict",
+                                              "src/emit/entry.rs");
     ASSERT_EQ(qualified, 1);
     ASSERT_EQ(super_call, 1);
     ASSERT_EQ(qualified + super_call, 2);
     ASSERT_EQ(named_edge_to_file_count(store, project, "CALLS", "task_kill", "plain",
                                        "src/emit/entry.rs"),
               1);
-    ASSERT_EQ(named_edge_to_file_count(store, project, "CALLS", "imported",
-                                       "lsm_filesystem_entry", "src/emit/entry.rs"),
+    ASSERT_EQ(named_edge_to_file_count(store, project, "CALLS", "imported", "lsm_filesystem_entry",
+                                       "src/emit/entry.rs"),
               1);
 
     const char *caller_paths[] = {"src/signal.rs", "src/signal_imported.rs",
@@ -22197,8 +22204,7 @@ TEST(pipeline_rust_grouped_import_resolves_assoc_call_issue2922) {
     size_t off = 0;
     for (int i = 0; i < 300; i++) {
         int n = snprintf(many + off, MANY_BYTES - off,
-                         "pub struct S%d;\nimpl S%d { pub fn new() -> S%d { S%d } }\n", i, i, i,
-                         i);
+                         "pub struct S%d;\nimpl S%d { pub fn new() -> S%d { S%d } }\n", i, i, i, i);
         ASSERT_TRUE(n > 0 && (size_t)n < MANY_BYTES - off);
         off += (size_t)n;
     }
@@ -22927,12 +22933,12 @@ static int rust_reexport_of_two_candidates_case(int pad_files) {
     /* Two submodule definitions of the name: no target at all. */
     ASSERT_EQ(rust_import_into_file_count(s, project, run_rs, "Semaphore", NULL), 0);
     /* And nothing that rests on the import reaches the private type. */
-    ASSERT_EQ(rust_calls_into_file_by_strategy_count(s, project, "go", "fresh", private_rs,
-                                                     "import_map"),
-              0);
-    ASSERT_EQ(rust_calls_into_file_by_strategy_count(s, project, "go", "fresh", private_rs,
-                                                     "lsp_direct"),
-              0);
+    ASSERT_EQ(
+        rust_calls_into_file_by_strategy_count(s, project, "go", "fresh", private_rs, "import_map"),
+        0);
+    ASSERT_EQ(
+        rust_calls_into_file_by_strategy_count(s, project, "go", "fresh", private_rs, "lsp_direct"),
+        0);
     /* The partner: one submodule defines the name, the import and its call stay. */
     ASSERT_EQ(rust_import_into_file_count(s, project, run_rs, "Notify", notify_rs), 1);
     ASSERT_GTE(named_edge_to_file_count(s, project, "CALLS", "go", "waker", notify_rs), 1);
@@ -23008,7 +23014,8 @@ static int rust_use_never_targets_a_method_case(int pad_files) {
                     "mod unconstrained;\n\npub use unconstrained::unconstrained;\n\n"
                     "pub struct Budget;\n\nimpl Budget {\n"
                     "    pub fn unconstrained() -> Budget {\n        Budget\n    }\n}\n");
-    write_temp_file(tmp, "src/coop/unconstrained.rs", "pub fn unconstrained() -> u32 {\n    3\n}\n");
+    write_temp_file(tmp, "src/coop/unconstrained.rs",
+                    "pub fn unconstrained() -> u32 {\n    3\n}\n");
     write_temp_file(tmp, "src/run.rs",
                     "use crate::coop::unconstrained;\n"
                     "use crate::support::process;\n"
@@ -24728,7 +24735,8 @@ static int rust_hashmap_match_field_receiver_case(int pad_files) {
     int matched = rust_nested_edge_count(s, project, "via_match", "push_daily", alpha_push, true);
     int guarded = rust_nested_edge_count(s, project, "via_table", "push_daily", alpha_push, true);
     int decoy = rust_nested_edge_count(s, project, "via_match", "push_daily", beta_push, true);
-    int guard_decoy = rust_nested_edge_count(s, project, "via_table", "push_daily", beta_push, true);
+    int guard_decoy =
+        rust_nested_edge_count(s, project, "via_table", "push_daily", beta_push, true);
     if (control != 1 || matched != 1 || guarded != 1 || decoy != 0 || guard_decoy != 0) {
         printf("  rust hashmap match field (pad %d): control=%d matched=%d guarded=%d decoy=%d "
                "guard_decoy=%d\n",
@@ -24775,7 +24783,8 @@ static int rust_field_namesake_getter_case(int pad_files) {
     int fields = fixture_node_count(s, project, host_file, "session", "Field");
     int methods = fixture_node_count(s, project, host_file, "session", "Method");
     int typed = rust_nested_edge_count(s, project, "via_self", "push_daily", alpha_push, true);
-    int cross = rust_nested_edge_count(s, project, "via_other_file", "push_daily", alpha_push, true);
+    int cross =
+        rust_nested_edge_count(s, project, "via_other_file", "push_daily", alpha_push, true);
     int decoy = rust_nested_edge_count(s, project, "via_self", "push_daily", beta_push, true);
     int cross_decoy =
         rust_nested_edge_count(s, project, "via_other_file", "push_daily", beta_push, true);
@@ -24895,15 +24904,16 @@ static int rust_match_guard_case(int pad_files) {
                     "pub struct Lamp;\nimpl Lamp {\n    pub fn flip(&self) {}\n}\n\n"
                     "pub trait Flip {\n    fn flip(&self);\n}\n"
                     "impl Flip for bool {\n    fn flip(&self) {}\n}\n");
-    write_temp_file(tmp, "src/run.rs",
-                    "use crate::lamp::{Flip, Lamp};\n\n"
-                    "pub fn via_pattern(lamp: Lamp, quiet: bool) {\n"
-                    "    match lamp {\n        l if quiet => l.flip(),\n        _ => {}\n    }\n}\n\n"
-                    "pub fn via_guard_call(lamp: Lamp, quiet: bool) {\n"
-                    "    match lamp {\n        _ if quiet => quiet.flip(),\n        _ => {}\n    }\n}\n\n"
-                    "pub fn via_guard_value(lamp: Lamp, quiet: bool) {\n"
-                    "    let on = match lamp {\n        _ if quiet => quiet,\n        _ => false,\n    };\n"
-                    "    on.flip();\n}\n");
+    write_temp_file(
+        tmp, "src/run.rs",
+        "use crate::lamp::{Flip, Lamp};\n\n"
+        "pub fn via_pattern(lamp: Lamp, quiet: bool) {\n"
+        "    match lamp {\n        l if quiet => l.flip(),\n        _ => {}\n    }\n}\n\n"
+        "pub fn via_guard_call(lamp: Lamp, quiet: bool) {\n"
+        "    match lamp {\n        _ if quiet => quiet.flip(),\n        _ => {}\n    }\n}\n\n"
+        "pub fn via_guard_value(lamp: Lamp, quiet: bool) {\n"
+        "    let on = match lamp {\n        _ if quiet => quiet,\n        _ => false,\n    };\n"
+        "    on.flip();\n}\n");
     cbm_pipeline_t *p = NULL;
     cbm_store_t *s = rust_fixture_run(tmp, pad_files, "rust_match_guard.db", &p);
     ASSERT_NOT_NULL(s);
@@ -25019,10 +25029,11 @@ static int rust_getter_name_call_skips_field_case(int pad_files) {
     }
     write_temp_file(tmp, "Cargo.toml", "[package]\nname = \"getter\"\nversion = \"0.1.0\"\n");
     write_temp_file(tmp, "src/lib.rs", "pub mod ctx;\npub mod plan;\npub mod run;\n");
-    write_temp_file(tmp, "src/plan.rs",
-                    "pub struct Budget;\n\nimpl Budget {\n    pub fn query(&self) {}\n}\n\n"
-                    "pub struct Plan {\n    query: u32,\n}\n\n"
-                    "impl Plan {\n    pub fn query(&self) -> u32 {\n        self.query\n    }\n}\n");
+    write_temp_file(
+        tmp, "src/plan.rs",
+        "pub struct Budget;\n\nimpl Budget {\n    pub fn query(&self) {}\n}\n\n"
+        "pub struct Plan {\n    query: u32,\n}\n\n"
+        "impl Plan {\n    pub fn query(&self) -> u32 {\n        self.query\n    }\n}\n");
     write_temp_file(tmp, "src/ctx.rs",
                     "pub struct Shell;\n\n"
                     "pub struct Ctx {\n    shell: Shell,\n}\n\n"
@@ -25041,8 +25052,7 @@ static int rust_getter_name_call_skips_field_case(int pad_files) {
     int to_getter = rust_nested_edge_count(s, project, "run", "shell", ".src.ctx.Ctx.shell", false);
     int to_field =
         rust_nested_edge_count(s, project, "run", "shell", ".src.ctx.Ctx.shell#field", false);
-    int hinted =
-        rust_nested_edge_count(s, project, "hint", "query", ".src.plan.Plan.query", false);
+    int hinted = rust_nested_edge_count(s, project, "hint", "query", ".src.plan.Plan.query", false);
     int hinted_field =
         rust_nested_edge_count(s, project, "hint", "query", ".src.plan.Plan.query#field", false);
     if (fields != 1 || methods != 1 || to_getter != 1 || to_field != 0 || hinted != 1 ||
@@ -25157,12 +25167,12 @@ static int rust_bare_call_other_crate_case(int pad_files) {
     write_temp_file(tmp, "crates/alpha/src/lib.rs", "pub mod args;\npub mod prelude;\n");
     write_temp_file(tmp, "crates/alpha/src/args.rs",
                     "pub struct Args;\nimpl Args {\n    pub fn flag(&self) {}\n}\n");
-    write_temp_file(tmp, "crates/alpha/src/prelude.rs",
-                    "pub fn flag() {}\n\npub fn both() {}\n");
+    write_temp_file(tmp, "crates/alpha/src/prelude.rs", "pub fn flag() {}\n\npub fn both() {}\n");
     write_temp_file(tmp, "crates/beta/Cargo.toml",
                     "[package]\nname = \"beta\"\nversion = \"0.1.0\"\n"
                     "[dependencies]\nalpha = { path = \"../alpha\" }\n");
-    write_temp_file(tmp, "crates/beta/src/lib.rs", "pub mod own;\npub mod support;\npub mod task;\n");
+    write_temp_file(tmp, "crates/beta/src/lib.rs",
+                    "pub mod own;\npub mod support;\npub mod task;\n");
     write_temp_file(tmp, "crates/beta/src/support.rs", "pub fn both() {}\n");
     write_temp_file(tmp, "crates/beta/src/task.rs",
                     "use alpha::prelude::*;\n\npub fn other_crate() {\n    flag();\n}\n");
@@ -25366,8 +25376,7 @@ TEST(pipeline_rust_signature_import_incremental_matches_full) {
 }
 
 TEST(pipeline_rust_signature_type_incremental_matches_full) {
-    return rust_signature_incremental_case(RUST_INC_LOCK_IMPORTED,
-                                           ".src.model.Session.push_daily");
+    return rust_signature_incremental_case(RUST_INC_LOCK_IMPORTED, ".src.model.Session.push_daily");
 }
 
 TEST(pipeline_rust_field_receiver_shapes) {
@@ -26488,12 +26497,13 @@ static char *scala_scope_calls(const char *db_path) {
     sqlite3_stmt *st = NULL;
     char *out = NULL;
     if (sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK &&
-        sqlite3_prepare_v2(db,
-                           "SELECT group_concat(x, char(10)) FROM (SELECT s.qualified_name || ' -> ' "
-                           "|| t.qualified_name || ' ' || json_extract(e.properties,'$.strategy') "
-                           "AS x FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON "
-                           "t.id = e.target_id WHERE e.type = 'CALLS' ORDER BY x)",
-                           -1, &st, NULL) == SQLITE_OK &&
+        sqlite3_prepare_v2(
+            db,
+            "SELECT group_concat(x, char(10)) FROM (SELECT s.qualified_name || ' -> ' "
+            "|| t.qualified_name || ' ' || json_extract(e.properties,'$.strategy') "
+            "AS x FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON "
+            "t.id = e.target_id WHERE e.type = 'CALLS' ORDER BY x)",
+            -1, &st, NULL) == SQLITE_OK &&
         sqlite3_step(st) == SQLITE_ROW) {
         const unsigned char *text = sqlite3_column_text(st, 0);
         out = strdup(text ? (const char *)text : "");
@@ -26633,8 +26643,8 @@ static void write_scala_companion_fixture(const char *tmp) {
 /* The two cross-file calls are proven by the shared layer, which answers a
  * Scala call first wherever it proves the target: its label, import_scope. */
 static bool scala_companion_edges_are_exact(cbm_store_t *s, const char *project) {
-    return cross_file_call_to_owner_has_strategy(s, project, "half", "make",
-                                                 "Rational#object.make", "\"import_scope\"") &&
+    return cross_file_call_to_owner_has_strategy(s, project, "half", "make", "Rational#object.make",
+                                                 "\"import_scope\"") &&
            cross_file_call_to_owner_has_strategy(s, project, "two", "fromInt",
                                                  "Rational#object.fromInt", "\"import_scope\"") &&
            cross_file_call_to_owner_has_strategy(s, project, "fromInt", "make",
@@ -29408,8 +29418,7 @@ TEST(pipeline_native_fetch_template_base_url_makes_route) {
     cbm_store_t *s = cbm_store_open_path(db_path);
     ASSERT_NOT_NULL(s);
     int http_call_count = cbm_store_count_edges_by_type(s, project, "HTTP_CALLS");
-    int matching_route_count =
-        http_calls_to_route(s, project, "createPayment", "/v1/payments");
+    int matching_route_count = http_calls_to_route(s, project, "createPayment", "/v1/payments");
 
     cbm_store_close(s);
     cbm_pipeline_free(p);
@@ -34191,14 +34200,14 @@ static int jvm_tests_file_case(int fillers) {
             "src/main/java/com/app/PodSpec.java");
         pod_spec_validate_is_test =
             jvm_method_is_test_flag(s, project, "src/main/java/com/app/PodSpec.java", "validate");
-        pod_spec_test_to_validate_method = jvm_tests_edge_to_method_count(
-            s, project, "src/test/java/com/app/PodSpecTest.java",
-            "src/main/java/com/app/PodSpec.java", "validate");
+        pod_spec_test_to_validate_method =
+            jvm_tests_edge_to_method_count(s, project, "src/test/java/com/app/PodSpecTest.java",
+                                           "src/main/java/com/app/PodSpec.java", "validate");
         retry_spec_max_is_test = jvm_method_is_test_flag(
             s, project, "src/main/kotlin/com/app/RetrySpec.kt", "maxAttempts");
-        retry_spec_test_to_max_method = jvm_tests_edge_to_method_count(
-            s, project, "src/test/kotlin/com/app/RetrySpecTest.kt",
-            "src/main/kotlin/com/app/RetrySpec.kt", "maxAttempts");
+        retry_spec_test_to_max_method =
+            jvm_tests_edge_to_method_count(s, project, "src/test/kotlin/com/app/RetrySpecTest.kt",
+                                           "src/main/kotlin/com/app/RetrySpec.kt", "maxAttempts");
         sync_worker_it_is_test = jvm_method_is_test_flag(
             s, project, "src/integrationTest/kotlin/com/app/SyncWorkerIT.kt", "runSyncHelper");
         main_spec_pkg_edges = jvm_tests_file_edge_count(
@@ -34209,9 +34218,9 @@ static int jvm_tests_file_case(int fillers) {
             s, project, "src/main/java/com/app/spec/SpecPodSpec.java", "checkSpecPod");
         main_test_pkg_is_test = jvm_method_is_test_flag(
             s, project, "src/main/java/com/app/test/PkgOrderSpec.java", "checkPkgOrder");
-        test_spec_pkg_edges = jvm_tests_file_edge_count(
-            s, project, "src/test/java/com/app/spec/SpecPodSpec.java",
-            "src/main/java/com/app/spec/SpecPod.java");
+        test_spec_pkg_edges =
+            jvm_tests_file_edge_count(s, project, "src/test/java/com/app/spec/SpecPodSpec.java",
+                                      "src/main/java/com/app/spec/SpecPod.java");
 
         ts_edges = jvm_tests_file_edge_count(s, project, "web/calc.test.ts", "web/calc.ts");
         go_edges = jvm_tests_file_edge_count(s, project, "go_pkg/math_test.go", "go_pkg/math.go");
@@ -37928,8 +37937,8 @@ static int rust_past_cap_import_root_case(bool sequential) {
     cbm_store_t *s = cbm_store_open_path(db_path);
     ASSERT_NOT_NULL(s);
 
-    bool cell = pyn_edge(s, project, "app.src.sync.run_cell", "app.src.mocks.UnsafeCell.new",
-                         "CALLS");
+    bool cell =
+        pyn_edge(s, project, "app.src.sync.run_cell", "app.src.mocks.UnsafeCell.new", "CALLS");
     bool value = pyn_edge(s, project, "app.src.sync.run_value", "app.src.server.index", "CALLS");
 
     cbm_store_close(s);
@@ -39269,41 +39278,41 @@ static const char pyb_lib_py[] = "class Func:\n"
                                  "    def lookup_name(self):\n"
                                  "        return 1\n";
 
-#define PYB_FUNCTIONS_HEAD                                                                         \
-    "from lib import Func, Transform\n"                                                            \
-    "\n"                                                                                           \
-    "\n"                                                                                           \
-    "class GeoFuncMixin:\n"                                                                        \
-    "    def as_sql(self):\n"                                                                      \
-    "        return 2\n"                                                                           \
-    "\n"                                                                                           \
-    "\n"                                                                                           \
-    "class GeoFunc(GeoFuncMixin, Func):\n"                                                         \
-    "    pass\n"                                                                                   \
-    "\n"                                                                                           \
-    "\n"                                                                                           \
-    "class GeomOutputGeoFunc(GeoFunc):\n"                                                          \
-    "    pass\n"                                                                                   \
-    "\n"                                                                                           \
-    "\n"                                                                                           \
-    "print(\"functions\")\n"                                                                       \
-    "\n"                                                                                           \
-    "\n"                                                                                           \
-    "def keep(cls):\n"                                                                             \
-    "    return cls\n"                                                                             \
-    "\n"                                                                                           \
-    "\n"                                                                                           \
-    "class IsEmpty(GeoFuncMixin, Transform):\n"                                                    \
-    "    def as_sqlite(self):\n"                                                                   \
-    "        return super().as_sql()\n"                                                            \
-    "\n"                                                                                           \
-    "    def name(self):\n"                                                                        \
-    "        return self.lookup_name()\n"                                                          \
-    "\n"                                                                                           \
-    "\n"                                                                                           \
-    "@keep\n"                                                                                      \
-    "class IsValid(GeoFuncMixin, Transform):\n"                                                    \
-    "    def as_oracle(self):\n"                                                                   \
+#define PYB_FUNCTIONS_HEAD                      \
+    "from lib import Func, Transform\n"         \
+    "\n"                                        \
+    "\n"                                        \
+    "class GeoFuncMixin:\n"                     \
+    "    def as_sql(self):\n"                   \
+    "        return 2\n"                        \
+    "\n"                                        \
+    "\n"                                        \
+    "class GeoFunc(GeoFuncMixin, Func):\n"      \
+    "    pass\n"                                \
+    "\n"                                        \
+    "\n"                                        \
+    "class GeomOutputGeoFunc(GeoFunc):\n"       \
+    "    pass\n"                                \
+    "\n"                                        \
+    "\n"                                        \
+    "print(\"functions\")\n"                    \
+    "\n"                                        \
+    "\n"                                        \
+    "def keep(cls):\n"                          \
+    "    return cls\n"                          \
+    "\n"                                        \
+    "\n"                                        \
+    "class IsEmpty(GeoFuncMixin, Transform):\n" \
+    "    def as_sqlite(self):\n"                \
+    "        return super().as_sql()\n"         \
+    "\n"                                        \
+    "    def name(self):\n"                     \
+    "        return self.lookup_name()\n"       \
+    "\n"                                        \
+    "\n"                                        \
+    "@keep\n"                                   \
+    "class IsValid(GeoFuncMixin, Transform):\n" \
+    "    def as_oracle(self):\n"                \
     "        return super().as_sql()\n"
 
 static const char pyb_functions_py[] = PYB_FUNCTIONS_HEAD "\n"
@@ -39580,8 +39589,9 @@ static char *pyo_row(const char *db_path, const char *rel) {
     }
     sqlite3_stmt *st = NULL;
     char *out = NULL;
-    if (sqlite3_prepare_v2(cbm_store_get_db(s), "SELECT defs_json FROM lsp_surface WHERE rel_path = ?1",
-                           -1, &st, NULL) == SQLITE_OK) {
+    if (sqlite3_prepare_v2(cbm_store_get_db(s),
+                           "SELECT defs_json FROM lsp_surface WHERE rel_path = ?1", -1, &st,
+                           NULL) == SQLITE_OK) {
         sqlite3_bind_text(st, 1, rel, -1, SQLITE_STATIC);
         if (sqlite3_step(st) == SQLITE_ROW && sqlite3_column_text(st, 0)) {
             out = strdup((const char *)sqlite3_column_text(st, 0));
@@ -39603,10 +39613,11 @@ static bool pyo_rewrite(const char *db_path, const char *rel, const char *from, 
         return false;
     }
     sqlite3_stmt *st = NULL;
-    bool ok = sqlite3_prepare_v2(cbm_store_get_db(s),
-                                 "UPDATE lsp_surface SET defs_json = json_set(replace(defs_json, ?2, "
-                                 "?3), '$.v', 6) WHERE rel_path = ?1",
-                                 -1, &st, NULL) == SQLITE_OK;
+    bool ok =
+        sqlite3_prepare_v2(cbm_store_get_db(s),
+                           "UPDATE lsp_surface SET defs_json = json_set(replace(defs_json, ?2, "
+                           "?3), '$.v', 6) WHERE rel_path = ?1",
+                           -1, &st, NULL) == SQLITE_OK;
     if (ok) {
         sqlite3_bind_text(st, 1, rel, -1, SQLITE_STATIC);
         sqlite3_bind_text(st, 2, from, -1, SQLITE_STATIC);
@@ -39750,8 +39761,8 @@ static int pyu_run(int fillers) {
     if (!if_edge || !except_edge || !import_edge || later_class || two_lib || two_own) {
         printf("  [unplaced] use_if_x %d use_except_x %d use_other_x lib %d / later %d "
                "use_two_x lib %d / own %d\n%s",
-               (int)if_edge, (int)except_edge, (int)import_edge, (int)later_class,
-               (int)two_lib, (int)two_own, sig);
+               (int)if_edge, (int)except_edge, (int)import_edge, (int)later_class, (int)two_lib,
+               (int)two_own, sig);
     }
     free(sig);
     ASSERT_TRUE(if_edge);
@@ -39892,8 +39903,8 @@ static int pyrp_run(int fillers) {
     bool c2_lib = pyo_any_edge(sig, ".mirror.use_c2", ".lib.Base.m");
     bool d2_own = pyo_any_edge(sig, ".mirror.use_d2", ".mirror.Base.m");
     if (!rt_own || rt_lib || !c2_own || c2_lib || d2_own) {
-        printf("  [by position] rt own %d lib %d | C2 own %d lib %d | D2 own %d\n%s",
-               (int)rt_own, (int)rt_lib, (int)c2_own, (int)c2_lib, (int)d2_own, sig);
+        printf("  [by position] rt own %d lib %d | C2 own %d lib %d | D2 own %d\n%s", (int)rt_own,
+               (int)rt_lib, (int)c2_own, (int)c2_lib, (int)d2_own, sig);
     }
     free(sig);
     ASSERT_TRUE(rt_own);
@@ -39981,9 +39992,10 @@ static const PyoFile pyrj_files[] = {
     {"pkg/other.py",
      "class Base:\n    def m(self):\n        return 'other'\n\n\ncaf\xc3\xa9 = 2\n"},
     {"pkg/plain.py", "X = 1\n"},
-    {"pkg/rejected_at_runtime.py", "class Base:\n    def m(self):\n        return 'own'\n\n\n"
-                                   "from pkg.lib import Base, caf\xc3\xa9\n\n\n"
-                                   "class C(Base):\n    pass\n\n\ndef use():\n    return C().m()\n"},
+    {"pkg/rejected_at_runtime.py",
+     "class Base:\n    def m(self):\n        return 'own'\n\n\n"
+     "from pkg.lib import Base, caf\xc3\xa9\n\n\n"
+     "class C(Base):\n    pass\n\n\ndef use():\n    return C().m()\n"},
     {"pkg/rejected_under_type_checking.py",
      "from typing import TYPE_CHECKING\n\n\n"
      "class Base:\n    def m(self):\n        return 'own'\n\n\n"
@@ -40011,8 +40023,8 @@ static const PyoFile pyrj_files[] = {
 };
 
 static int pyrj_run(int fillers) {
-    char *sig = pyo_index_files(pyrj_files, (int)(sizeof(pyrj_files) / sizeof(pyrj_files[0])),
-                                fillers);
+    char *sig =
+        pyo_index_files(pyrj_files, (int)(sizeof(pyrj_files) / sizeof(pyrj_files[0])), fillers);
     ASSERT_NOT_NULL(sig);
     bool runtime_own =
         pyo_engine_edge(sig, ".rejected_at_runtime.use", ".rejected_at_runtime.Base.m");
@@ -40129,8 +40141,7 @@ TEST(pipeline_python_base_front_never_disagrees) {
     uint64_t asked = atomic_load(&cbm_py_base_front_asked);
     uint64_t mismatches = atomic_load(&cbm_py_base_front_mismatches);
     printf("  front: answered %llu by the front, %llu by the index, %llu different\n",
-           (unsigned long long)decided, (unsigned long long)asked,
-           (unsigned long long)mismatches);
+           (unsigned long long)decided, (unsigned long long)asked, (unsigned long long)mismatches);
     ASSERT(decided > 0);
     ASSERT(asked > 0);
     ASSERT(mismatches == 0);
@@ -40144,12 +40155,13 @@ TEST(pipeline_python_base_front_never_disagrees) {
  * super().__init__() (no base-by-base guess either). */
 static const PyoFile pyn_files[] = {
     {"pkg/__init__.py", ""},
-    {"pkg/h.py", "class X:\n    def __init__(self):\n        pass\n\n    def m(self):\n        return 1\n\n\n"
-                 "class Y(X):\n    def m(self):\n        return 2\n\n\n"
-                 "class B(X, Y):\n    pass\n\n\n"
-                 "class C(B):\n    def __init__(self):\n        super().__init__()\n\n"
-                 "    def go(self):\n        return super().m()\n\n"
-                 "    def own(self):\n        return 3\n"},
+    {"pkg/h.py",
+     "class X:\n    def __init__(self):\n        pass\n\n    def m(self):\n        return 1\n\n\n"
+     "class Y(X):\n    def m(self):\n        return 2\n\n\n"
+     "class B(X, Y):\n    pass\n\n\n"
+     "class C(B):\n    def __init__(self):\n        super().__init__()\n\n"
+     "    def go(self):\n        return super().m()\n\n"
+     "    def own(self):\n        return 3\n"},
     {"pkg/user.py", "from pkg.h import C\n\n\ndef use():\n    C().own()\n    return C().m()\n"},
 };
 
@@ -40160,8 +40172,8 @@ static int pyn_run(int fillers) {
     bool init = pyo_engine_edge(sig, ".h.C.__init__", ".__init__");
     bool go = pyo_engine_edge(sig, ".h.C.go", ".X.m") || pyo_engine_edge(sig, ".h.C.go", ".Y.m");
     bool own = pyo_engine_edge(sig, ".user.use", ".h.C.own");
-    bool inherited = pyo_engine_edge(sig, ".user.use", ".X.m") ||
-                     pyo_engine_edge(sig, ".user.use", ".Y.m");
+    bool inherited =
+        pyo_engine_edge(sig, ".user.use", ".X.m") || pyo_engine_edge(sig, ".user.use", ".Y.m");
     if (init || go || own || inherited) {
         printf("  [no-order] super().__init__ %d super().m %d own %d inherited %d\n%s", (int)init,
                (int)go, (int)own, (int)inherited, sig);
@@ -40254,7 +40266,8 @@ TEST(pipeline_python_old_codec_surface_not_reused) {
              project);
     bool rewritten =
         rc0 == 0 &&
-        pyo_rewrite(incr_db, "pkg/functions.py", ".functions.GeoFuncMixin|Transform\"", old_bases) &&
+        pyo_rewrite(incr_db, "pkg/functions.py", ".functions.GeoFuncMixin|Transform\"",
+                    old_bases) &&
         pyo_rewrite(incr_db, "pkg/typed.py", "\"emb\":\"typing.Generic|", "\"emb\":\"Generic|") &&
         pyo_rewrite(incr_db, "pkg/visitor.py", "\"emb\":\"typing.Generic\"", "\"emb\":\"Generic\"");
     char edited[1024];
@@ -40450,8 +40463,7 @@ static void pyx_hook(const char *type_qn, const char *member, const char *after,
     }
     if (strcmp(member, "root_m") == 0 && !after && pyx_ends_with(owner_qn, ".MixinRoot")) {
         atomic_fetch_add(proven ? &pyx_root_proven : &pyx_root_possible, 1);
-    } else if (strcmp(member, "as_sql") == 0 && after &&
-               pyx_ends_with(owner_qn, ".GeoFuncMixin")) {
+    } else if (strcmp(member, "as_sql") == 0 && after && pyx_ends_with(owner_qn, ".GeoFuncMixin")) {
         atomic_fetch_add(proven ? &pyx_super_proven : &pyx_super_possible, 1);
     } else if (strcmp(member, "lookup_name") == 0) {
         atomic_fetch_add(&pyx_lookup_hits, 1);
@@ -40485,14 +40497,14 @@ static int pyx_run(int fillers) {
     int rc = pyb_index(tmp, db, fillers > 0 ? "4" : NULL, project, sizeof(project));
     atomic_store(&cbm_py_walk_hit_hook, (cbm_py_walk_hit_hook_fn)NULL);
     cbm_store_t *s = rc == 0 ? cbm_store_open_path(db) : NULL;
-    bool super_edge = s && pyn_edge_with(s, project, "functions.IsEmpty.as_sqlite",
-                                         "functions.GeoFuncMixin.as_sql", "CALLS",
-                                         "\"strategy\":\"lsp_super\"");
+    bool super_edge =
+        s && pyn_edge_with(s, project, "functions.IsEmpty.as_sqlite",
+                           "functions.GeoFuncMixin.as_sql", "CALLS", "\"strategy\":\"lsp_super\"");
     bool root_edge = s && pyn_edge_with(s, project, "functions.IsEmpty.rooted",
                                         "roots.MixinRoot.root_m", "CALLS", "\"strategy\":\"lsp_");
-    bool later_edge = s && pyn_edge_with(s, project, "functions.IsEmpty.name",
-                                         "functions.Transform.lookup_name", "CALLS",
-                                         "\"strategy\":\"lsp_");
+    bool later_edge =
+        s && pyn_edge_with(s, project, "functions.IsEmpty.name", "functions.Transform.lookup_name",
+                           "CALLS", "\"strategy\":\"lsp_");
     if (s) {
         cbm_store_close(s);
     }
@@ -40501,7 +40513,7 @@ static int pyx_run(int fillers) {
     ASSERT_TRUE(super_edge);
     ASSERT_GT(atomic_load(&pyx_super_proven), 0); /* the first base's own member: proven */
     ASSERT_EQ(atomic_load(&pyx_super_possible), 0);
-    ASSERT_TRUE(root_edge); /* drawn, as Python draws a possible hit */
+    ASSERT_TRUE(root_edge);                        /* drawn, as Python draws a possible hit */
     ASSERT_GT(atomic_load(&pyx_root_possible), 0); /* behind the unknown base: possible */
     ASSERT_EQ(atomic_load(&pyx_root_proven), 0);
     ASSERT_FALSE(later_edge); /* the base is not the module's later class */
@@ -40582,17 +40594,17 @@ static int pyt_run(int fillers) {
     char project[256] = "";
     int rc = pyb_index(tmp, db, fillers > 0 ? "4" : NULL, project, sizeof(project));
     cbm_store_t *s = rc == 0 ? cbm_store_open_path(db) : NULL;
-    bool super_edge = s && pyn_edge_with(s, project, "functions.IsEmpty.as_sqlite",
-                                         "functions.GeoFuncMixin.as_sql", "CALLS",
-                                         "\"strategy\":\"lsp_super\"");
+    bool super_edge =
+        s && pyn_edge_with(s, project, "functions.IsEmpty.as_sqlite",
+                           "functions.GeoFuncMixin.as_sql", "CALLS", "\"strategy\":\"lsp_super\"");
     bool lib_edge = s && pyn_edge_with(s, project, "functions.IsEmpty.name",
                                        "lib.Transform.lookup_name", "CALLS", "\"strategy\":\"lsp_");
-    bool fast_edge = s && pyn_edge_with(s, project, "functions.IsEmpty.name",
-                                        "fastlib.Transform.lookup_name", "CALLS",
-                                        "\"strategy\":\"lsp_");
-    bool later_edge = s && pyn_edge_with(s, project, "functions.IsEmpty.name",
-                                         "functions.Transform.lookup_name", "CALLS",
-                                         "\"strategy\":\"lsp_");
+    bool fast_edge =
+        s && pyn_edge_with(s, project, "functions.IsEmpty.name", "fastlib.Transform.lookup_name",
+                           "CALLS", "\"strategy\":\"lsp_");
+    bool later_edge =
+        s && pyn_edge_with(s, project, "functions.IsEmpty.name", "functions.Transform.lookup_name",
+                           "CALLS", "\"strategy\":\"lsp_");
     if (s) {
         cbm_store_close(s);
     }
@@ -42350,12 +42362,13 @@ static char *java_on_demand_imports(const char *db_path) {
     sqlite3_stmt *st = NULL;
     char *out = NULL;
     if (sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK &&
-        sqlite3_prepare_v2(db,
-                           "SELECT group_concat(x, char(10)) FROM (SELECT s.qualified_name || ' -> ' "
-                           "|| t.qualified_name || ' ' || e.properties AS x FROM edges e JOIN nodes s "
-                           "ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.type = "
-                           "'IMPORTS' ORDER BY x)",
-                           -1, &st, NULL) == SQLITE_OK &&
+        sqlite3_prepare_v2(
+            db,
+            "SELECT group_concat(x, char(10)) FROM (SELECT s.qualified_name || ' -> ' "
+            "|| t.qualified_name || ' ' || e.properties AS x FROM edges e JOIN nodes s "
+            "ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.type = "
+            "'IMPORTS' ORDER BY x)",
+            -1, &st, NULL) == SQLITE_OK &&
         sqlite3_step(st) == SQLITE_ROW) {
         const unsigned char *text = sqlite3_column_text(st, 0);
         out = strdup(text ? (const char *)text : "");
@@ -42393,9 +42406,8 @@ TEST(pipeline_java_on_demand_imports_semantic_upgrade) {
                     "public class U {\n    int f() { return one() + two(); }\n}\n");
     char db_path[512];
     snprintf(db_path, sizeof(db_path), "%s/jodup.db", tmp);
-    static const char open_imports[] =
-        "SELECT COUNT(*) FROM edges WHERE type='IMPORTS' AND "
-        "json_extract(properties,'$.local_name')='*'";
+    static const char open_imports[] = "SELECT COUNT(*) FROM edges WHERE type='IMPORTS' AND "
+                                       "json_extract(properties,'$.local_name')='*'";
     static const char all_imports[] = "SELECT COUNT(*) FROM edges WHERE type='IMPORTS'";
 
     int rc_full = k8s_inc_index(tmp, db_path);
@@ -42483,13 +42495,14 @@ static char *kotlin_engine_calls(const char *db_path) {
     sqlite3_stmt *st = NULL;
     char *out = NULL;
     if (sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK &&
-        sqlite3_prepare_v2(db,
-                           "SELECT group_concat(x, char(10)) FROM (SELECT s.qualified_name || ' -> ' "
-                           "|| t.qualified_name || ' ' || json_extract(e.properties,'$.strategy') "
-                           "AS x FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON "
-                           "t.id = e.target_id WHERE e.type = 'CALLS' AND "
-                           "json_extract(e.properties,'$.strategy') LIKE 'lsp%' ORDER BY x)",
-                           -1, &st, NULL) == SQLITE_OK &&
+        sqlite3_prepare_v2(
+            db,
+            "SELECT group_concat(x, char(10)) FROM (SELECT s.qualified_name || ' -> ' "
+            "|| t.qualified_name || ' ' || json_extract(e.properties,'$.strategy') "
+            "AS x FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON "
+            "t.id = e.target_id WHERE e.type = 'CALLS' AND "
+            "json_extract(e.properties,'$.strategy') LIKE 'lsp%' ORDER BY x)",
+            -1, &st, NULL) == SQLITE_OK &&
         sqlite3_step(st) == SQLITE_ROW) {
         const unsigned char *text = sqlite3_column_text(st, 0);
         out = strdup(text ? (const char *)text : "");
@@ -44060,37 +44073,38 @@ TEST(pipeline_csharp_calls_through_generic_base_bind) {
  * site, instead of falling back to the file node (#2964). */
 TEST(pipeline_csharp_local_function_calls_keep_enclosing_method_issue2964) {
     const char *files[] = {"Repro.cs"};
-    const char *contents[] = {"using System;\n"
-                              "using System.Threading.Tasks;\n"
-                              "namespace Repro;\n"
-                              "public sealed class Queue {\n"
-                              "    public Task<int> RunAsync(int n) => Task.FromResult(n);\n"
-                              "}\n"
-                              "public sealed class Caller {\n"
-                              "    private readonly Queue _queue = new Queue();\n"
-                              "    public async Task<int> FromMethod() {\n"
-                              "        return await _queue.RunAsync(1);\n"
-                              "    }\n"
-                              "    public async Task<int> WithLocalFunction() {\n"
-                              "        async Task<int> Inner(int n) {\n"
-                              "            return await _queue.RunAsync(n);\n"
-                              "        }\n"
-                              "        return await Inner(2);\n"
-                              "    }\n"
-                              "    public async Task<int> WithLambda() {\n"
-                              "        Func<int, Task<int>> f = async n => await _queue.RunAsync(n);\n"
-                              "        return await f(3);\n"
-                              "    }\n"
-                              "    public async Task<int> WithNestedLocalFunction() {\n"
-                              "        async Task<int> Outer(int n) {\n"
-                              "            async Task<int> Deep(int m) {\n"
-                              "                return await _queue.RunAsync(m);\n"
-                              "            }\n"
-                              "            return await Deep(n);\n"
-                              "        }\n"
-                              "        return await Outer(4);\n"
-                              "    }\n"
-                              "}\n"};
+    const char *contents[] = {
+        "using System;\n"
+        "using System.Threading.Tasks;\n"
+        "namespace Repro;\n"
+        "public sealed class Queue {\n"
+        "    public Task<int> RunAsync(int n) => Task.FromResult(n);\n"
+        "}\n"
+        "public sealed class Caller {\n"
+        "    private readonly Queue _queue = new Queue();\n"
+        "    public async Task<int> FromMethod() {\n"
+        "        return await _queue.RunAsync(1);\n"
+        "    }\n"
+        "    public async Task<int> WithLocalFunction() {\n"
+        "        async Task<int> Inner(int n) {\n"
+        "            return await _queue.RunAsync(n);\n"
+        "        }\n"
+        "        return await Inner(2);\n"
+        "    }\n"
+        "    public async Task<int> WithLambda() {\n"
+        "        Func<int, Task<int>> f = async n => await _queue.RunAsync(n);\n"
+        "        return await f(3);\n"
+        "    }\n"
+        "    public async Task<int> WithNestedLocalFunction() {\n"
+        "        async Task<int> Outer(int n) {\n"
+        "            async Task<int> Deep(int m) {\n"
+        "                return await _queue.RunAsync(m);\n"
+        "            }\n"
+        "            return await Deep(n);\n"
+        "        }\n"
+        "        return await Outer(4);\n"
+        "    }\n"
+        "}\n"};
 
     if (setup_lang_repo(files, contents, 1) != 0)
         FAIL("tmpdir");
@@ -44108,8 +44122,7 @@ TEST(pipeline_csharp_local_function_calls_keep_enclosing_method_issue2964) {
     ASSERT_EQ(named_edge_count(store, project, "CALLS", "FromMethod", "RunAsync"), 1);
     ASSERT_EQ(named_edge_count(store, project, "CALLS", "WithLocalFunction", "RunAsync"), 1);
     ASSERT_EQ(named_edge_count(store, project, "CALLS", "WithLambda", "RunAsync"), 1);
-    ASSERT_EQ(named_edge_count(store, project, "CALLS", "WithNestedLocalFunction", "RunAsync"),
-              1);
+    ASSERT_EQ(named_edge_count(store, project, "CALLS", "WithNestedLocalFunction", "RunAsync"), 1);
 
     cbm_store_close(store);
     cbm_pipeline_free(p);
@@ -44171,22 +44184,23 @@ TEST(pipeline_csharp_top_level_local_function_calls_keep_function_issue2964) {
  * attributes to that member (#2964). */
 TEST(pipeline_csharp_extension_member_calls_keep_method_issue2964) {
     const char *files[] = {"NumberExtensions.cs"};
-    const char *contents[] = {"using System.Collections.Generic;\n"
-                              "namespace App;\n"
-                              "public static class Calc {\n"
-                              "    public static int Total(IEnumerable<int> xs) => 0;\n"
-                              "    public static int Nothing() => 0;\n"
-                              "    public static int One() => 1;\n"
-                              "}\n"
-                              "public static class NumberExtensions {\n"
-                              "    extension(IEnumerable<int> numbers) {\n"
-                              "        public int SumPositive() => Calc.Total(numbers);\n"
-                              "#if FEATURE\n"
-                              "        public static int Zero() => Calc.Nothing();\n"
-                              "#endif\n"
-                              "        public int Nest() { int Inner() => Calc.One(); return Inner(); }\n"
-                              "    }\n"
-                              "}\n"};
+    const char *contents[] = {
+        "using System.Collections.Generic;\n"
+        "namespace App;\n"
+        "public static class Calc {\n"
+        "    public static int Total(IEnumerable<int> xs) => 0;\n"
+        "    public static int Nothing() => 0;\n"
+        "    public static int One() => 1;\n"
+        "}\n"
+        "public static class NumberExtensions {\n"
+        "    extension(IEnumerable<int> numbers) {\n"
+        "        public int SumPositive() => Calc.Total(numbers);\n"
+        "#if FEATURE\n"
+        "        public static int Zero() => Calc.Nothing();\n"
+        "#endif\n"
+        "        public int Nest() { int Inner() => Calc.One(); return Inner(); }\n"
+        "    }\n"
+        "}\n"};
 
     if (setup_lang_repo(files, contents, 1) != 0)
         FAIL("tmpdir");
@@ -46269,8 +46283,8 @@ TEST(registry_receiver_chain_admits_factory_chain_into_nested_type) {
     /* The same shape through a value in between: RequestOptions.DEFAULT
      * .toBuilder().setWarningsHandler -> RequestOptions.Builder.setWarningsHandler. */
     cbm_registry_add(reg, "setWarningsHandler",
-                     "org.elasticsearch.client.RequestOptions.Builder.setWarningsHandler",
-                     "Method", false);
+                     "org.elasticsearch.client.RequestOptions.Builder.setWarningsHandler", "Method",
+                     false);
     r = cbm_registry_resolve(reg, "RequestOptions.DEFAULT.toBuilder().setWarningsHandler",
                              "org.elasticsearch.client.Rest", NULL, NULL, 0);
     ASSERT_STR_EQ(r.qualified_name,
@@ -46296,7 +46310,8 @@ TEST(registry_receiver_chain_still_refuses_foreign_root_with_ancestry_rule) {
      * org.elasticsearch.common.Math.toIntExact through "Math" appearing as an
      * ancestry segment ONLY IF that segment really is the type — here it is, and
      * that is the correct outcome (the project's own Math.toIntExact). */
-    cbm_registry_add(reg, "toIntExact", "org.elasticsearch.common.Math.toIntExact", "Method", false);
+    cbm_registry_add(reg, "toIntExact", "org.elasticsearch.common.Math.toIntExact", "Method",
+                     false);
     r = cbm_registry_resolve(reg, "Math.toIntExact", "org.elasticsearch.index.IndexSettings", NULL,
                              NULL, 0);
     ASSERT_STR_EQ(r.qualified_name, "org.elasticsearch.common.Math.toIntExact");
@@ -46559,12 +46574,14 @@ TEST(registry_receiver_chain_judges_a_scope_only_as_a_namespace_with_a_scoped_ca
         const char *module;
     } defs[] = {
         {"Visit", "proj.types.visitor.duckdb.TypeVisitor.Visit", "Method", "proj.types.visitor"},
-        {"Contains", "proj.catalog.deps.LogicalDependencyList.Contains", "Method", "proj.catalog.deps"},
+        {"Contains", "proj.catalog.deps.LogicalDependencyList.Contains", "Method",
+         "proj.catalog.deps"},
         {"pad", "proj.other.lib.other.shared.pad", "Function", "proj.other.lib"},
         {"fill_n", "proj.fmt.format.fill_n", "Function", "proj.fmt.format"},
         {"binary_format", "proj.ff.fast_float.duckdb_fast_float.binary_format", "Class",
          "proj.ff.fast_float"},
-        {"smallest", "proj.ff.fast_float.duckdb_fast_float.smallest", "Function", "proj.ff.fast_float"},
+        {"smallest", "proj.ff.fast_float.duckdb_fast_float.smallest", "Function",
+         "proj.ff.fast_float"},
         {"GetEntryIndex", "proj.validity.mask.duckdb.TemplatedValidityMask.GetEntryIndex", "Method",
          "proj.validity.mask"},
     };
@@ -46579,13 +46596,14 @@ TEST(registry_receiver_chain_judges_a_scope_only_as_a_namespace_with_a_scoped_ca
         {"duckdb::TypeVisitor::Contains", NULL},
         {"shared::fill_n", "proj.fmt.format.fill_n"},
         {"binary_format<double>::smallest", "proj.ff.fast_float.duckdb_fast_float.smallest"},
-        {"occupied_mask::GetEntryIndex", "proj.validity.mask.duckdb.TemplatedValidityMask.GetEntryIndex"},
+        {"occupied_mask::GetEntryIndex",
+         "proj.validity.mask.duckdb.TemplatedValidityMask.GetEntryIndex"},
         {"duckdb::TypeVisitor::Visit", "proj.types.visitor.duckdb.TypeVisitor.Visit"},
         {"duckdb::TypeVisitor<int>::Visit", "proj.types.visitor.duckdb.TypeVisitor.Visit"},
     };
     for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
-        cbm_resolution_t r = cbm_registry_resolve_call_lang(reg, calls[i].callee, "proj.app.main", NULL,
-                                                            NULL, 0, CBM_LANG_CPP);
+        cbm_resolution_t r = cbm_registry_resolve_call_lang(reg, calls[i].callee, "proj.app.main",
+                                                            NULL, NULL, 0, CBM_LANG_CPP);
         if (calls[i].expected) {
             ASSERT_STR_EQ(r.qualified_name, calls[i].expected);
         } else {
@@ -46609,7 +46627,8 @@ TEST(registry_cpp_same_file_single_candidate_keeps_a_scope_its_name_lost) {
         {"MatcherBindSecond", "proj.gmock.gmock.testing.MatcherBindSecond", "Function",
          "proj.gmock.gmock"},
         {"isfinite", "proj.fmt.chrono.fmt.detail.isfinite", "Function", "proj.fmt.chrono"},
-        {"AssertHeld", "proj.gmock.gmock.testing.MutexBase.AssertHeld", "Method", "proj.gmock.gmock"},
+        {"AssertHeld", "proj.gmock.gmock.testing.MutexBase.AssertHeld", "Method",
+         "proj.gmock.gmock"},
         {"Kill", "proj.gtest.port.testing.posix.Kill", "Function", "proj.gtest.port"},
         {"Abort", "proj.gtest.all.testing.DeathTestImpl.Abort", "Method", "proj.gtest.all"},
     };
@@ -47271,8 +47290,8 @@ TEST(registry_cpp_type_name_call_never_binds_a_conversion_operator) {
     cbm_registry_t *reg = cbm_registry_new();
     cbm_registry_add(reg, "operator std::string", "proj.re.GroupMatch.operator std::string",
                      "Method", false);
-    cbm_registry_add(reg, "operator std::string_view",
-                     "proj.re.Blob.operator std::string_view", "Method", false);
+    cbm_registry_add(reg, "operator std::string_view", "proj.re.Blob.operator std::string_view",
+                     "Method", false);
     const struct {
         const char *callee;
         const char *expected;
@@ -47509,22 +47528,23 @@ TEST(pipeline_cpp_call_through_optional_pointer_reaches_the_out_of_line_method) 
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "/tmp/cbm_cppoptptr_XXXXXX");
     ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
-    th_write_file(TH_PATH(tmp, "src/optional_ptr.hpp"), "namespace lib {\n"
-                                                       "template <class T>\n"
-                                                       "class optional_ptr {\n"
-                                                       "public:\n"
-                                                       "    optional_ptr(T *p) : ptr(p) {}\n"
-                                                       "    T *operator->() const { return ptr; }\n"
-                                                       "private:\n"
-                                                       "    T *ptr;\n"
-                                                       "};\n"
-                                                       "}\n");
+    th_write_file(TH_PATH(tmp, "src/optional_ptr.hpp"),
+                  "namespace lib {\n"
+                  "template <class T>\n"
+                  "class optional_ptr {\n"
+                  "public:\n"
+                  "    optional_ptr(T *p) : ptr(p) {}\n"
+                  "    T *operator->() const { return ptr; }\n"
+                  "private:\n"
+                  "    T *ptr;\n"
+                  "};\n"
+                  "}\n");
     th_write_file(TH_PATH(tmp, "src/pool.hpp"), "namespace lib {\n"
-                                               "class Pool {\n"
-                                               "public:\n"
-                                               "    bool Holds(const char *p) const;\n"
-                                               "};\n"
-                                               "}\n");
+                                                "class Pool {\n"
+                                                "public:\n"
+                                                "    bool Holds(const char *p) const;\n"
+                                                "};\n"
+                                                "}\n");
     th_write_file(TH_PATH(tmp, "src/cache.cpp"),
                   "#include \"optional_ptr.hpp\"\n"
                   "#include \"pool.hpp\"\n"
@@ -47561,36 +47581,36 @@ TEST(pipeline_cpp_signature_type_resolves_to_the_class_of_its_own_module) {
     snprintf(tmp, sizeof(tmp), "/tmp/cbm_cpporigin_XXXXXX");
     ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
     th_write_file(TH_PATH(tmp, "src/api.hpp"), "namespace lib {\n"
-                                              "namespace cxx {\n"
-                                              "class Option {\n"
-                                              "public:\n"
-                                              "    const char *Name() const;\n"
-                                              "};\n"
-                                              "class Config {\n"
-                                              "public:\n"
-                                              "    Option Describe() const;\n"
-                                              "};\n"
-                                              "}\n"
-                                              "}\n");
-    th_write_file(TH_PATH(tmp, "src/api.cpp"), "#include \"api.hpp\"\n"
-                                              "namespace lib {\n"
-                                              "namespace cxx {\n"
-                                              "const char *Option::Name() const { return \"n\"; }\n"
-                                              "Option Config::Describe() const { return Option(); }\n"
-                                              "}\n"
-                                              "}\n");
-    th_write_file(TH_PATH(tmp, "src/zone.hpp"), "namespace api {\n"
+                                               "namespace cxx {\n"
                                                "class Option {\n"
                                                "public:\n"
-                                               "    const char *Name() const { return \"z\"; }\n"
+                                               "    const char *Name() const;\n"
                                                "};\n"
+                                               "class Config {\n"
+                                               "public:\n"
+                                               "    Option Describe() const;\n"
+                                               "};\n"
+                                               "}\n"
                                                "}\n");
-    th_write_file(TH_PATH(tmp, "src/use.cpp"),
+    th_write_file(TH_PATH(tmp, "src/api.cpp"),
                   "#include \"api.hpp\"\n"
-                  "int use_option(const lib::cxx::Config &cfg) {\n"
-                  "    auto option = cfg.Describe();\n"
-                  "    return option.Name() != nullptr;\n"
+                  "namespace lib {\n"
+                  "namespace cxx {\n"
+                  "const char *Option::Name() const { return \"n\"; }\n"
+                  "Option Config::Describe() const { return Option(); }\n"
+                  "}\n"
                   "}\n");
+    th_write_file(TH_PATH(tmp, "src/zone.hpp"), "namespace api {\n"
+                                                "class Option {\n"
+                                                "public:\n"
+                                                "    const char *Name() const { return \"z\"; }\n"
+                                                "};\n"
+                                                "}\n");
+    th_write_file(TH_PATH(tmp, "src/use.cpp"), "#include \"api.hpp\"\n"
+                                               "int use_option(const lib::cxx::Config &cfg) {\n"
+                                               "    auto option = cfg.Describe();\n"
+                                               "    return option.Name() != nullptr;\n"
+                                               "}\n");
     char db_path[512];
     snprintf(db_path, sizeof(db_path), "%s/cpporigin.db", tmp);
     cbm_pipeline_t *p = cbm_pipeline_new(tmp, db_path, CBM_MODE_FULL);
@@ -47599,7 +47619,8 @@ TEST(pipeline_cpp_signature_type_resolves_to_the_class_of_its_own_module) {
     const char *project = cbm_pipeline_project_name(p);
     cbm_store_t *store = cbm_store_open_path(db_path);
     ASSERT_NOT_NULL(store);
-    int own = named_edge_to_file_count(store, project, "CALLS", "use_option", "Name", "src/api.cpp");
+    int own =
+        named_edge_to_file_count(store, project, "CALLS", "use_option", "Name", "src/api.cpp");
     int other =
         named_edge_to_file_count(store, project, "CALLS", "use_option", "Name", "src/zone.hpp");
     cbm_store_close(store);
@@ -47615,25 +47636,25 @@ TEST(pipeline_cpp_header_class_with_out_of_line_methods_dispatches_as_one_type) 
     snprintf(tmp, sizeof(tmp), "/tmp/cbm_cppstatic_XXXXXX");
     ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
     th_write_file(TH_PATH(tmp, "src/unit.hpp"), "namespace testing {\n"
-                                               "template <class T> class holder {\n"
-                                               "public:\n"
-                                               "    T *operator->() const { return ptr; }\n"
-                                               "private:\n"
-                                               "    T *ptr;\n"
-                                               "};\n"
-                                               "class UnitTest {\n"
-                                               "public:\n"
-                                               "    static UnitTest *GetInstance();\n"
-                                               "    static holder<UnitTest> Make();\n"
-                                               "    int Reset();\n"
-                                               "    int Count() const;\n"
-                                               "    int Total() const;\n"
-                                               "    int *Slot() { return slot_; }\n"
-                                               "    const int *Slot() const { return slot_; }\n"
-                                               "private:\n"
-                                               "    int *slot_;\n"
-                                               "};\n"
-                                               "}\n");
+                                                "template <class T> class holder {\n"
+                                                "public:\n"
+                                                "    T *operator->() const { return ptr; }\n"
+                                                "private:\n"
+                                                "    T *ptr;\n"
+                                                "};\n"
+                                                "class UnitTest {\n"
+                                                "public:\n"
+                                                "    static UnitTest *GetInstance();\n"
+                                                "    static holder<UnitTest> Make();\n"
+                                                "    int Reset();\n"
+                                                "    int Count() const;\n"
+                                                "    int Total() const;\n"
+                                                "    int *Slot() { return slot_; }\n"
+                                                "    const int *Slot() const { return slot_; }\n"
+                                                "private:\n"
+                                                "    int *slot_;\n"
+                                                "};\n"
+                                                "}\n");
     th_write_file(TH_PATH(tmp, "src/unit_store.cpp"),
                   "#include \"unit.hpp\"\n"
                   "namespace testing {\n"
@@ -47642,7 +47663,8 @@ TEST(pipeline_cpp_header_class_with_out_of_line_methods_dispatches_as_one_type) 
                   "int UnitTest::Reset() { auto made = UnitTest::Make(); return made->Count(); }\n"
                   "}\n"
                   "namespace testing::report {\n"
-                  "int TotalCount() { return UnitTest::GetInstance()->Count() + *UnitTest::GetInstance()->Slot(); }\n"
+                  "int TotalCount() { return UnitTest::GetInstance()->Count() + "
+                  "*UnitTest::GetInstance()->Slot(); }\n"
                   "}\n");
     th_write_file(TH_PATH(tmp, "src/unit_make.cpp"),
                   "#include \"unit.hpp\"\n"
@@ -47651,9 +47673,9 @@ TEST(pipeline_cpp_header_class_with_out_of_line_methods_dispatches_as_one_type) 
                   "int Tally() { UnitTest unit; return unit.Total(); }\n"
                   "}\n");
     th_write_file(TH_PATH(tmp, "src/unit.cpp"), "#include \"unit.hpp\"\n"
-                                               "namespace testing {\n"
-                                               "int UnitTest::Total() const { return 2; }\n"
-                                               "}\n");
+                                                "namespace testing {\n"
+                                                "int UnitTest::Total() const { return 2; }\n"
+                                                "}\n");
     py_write_padding(tmp, "cpad", true);
     char db_path[512];
     snprintf(db_path, sizeof(db_path), "%s/cppstatic.db", tmp);
@@ -47665,10 +47687,11 @@ TEST(pipeline_cpp_header_class_with_out_of_line_methods_dispatches_as_one_type) 
     ASSERT_NOT_NULL(store);
     int count = labeled_edge_count(store, project, "CALLS", "TotalCount", "Count", "Method");
     int slot = labeled_edge_count(store, project, "CALLS", "TotalCount", "Slot", "Method");
-    bool typed = cross_file_call_has_strategy(store, project, "TotalCount", "Count",
-                                              "lsp_type_dispatch");
+    bool typed =
+        cross_file_call_has_strategy(store, project, "TotalCount", "Count", "lsp_type_dispatch");
     int reset = labeled_edge_count(store, project, "CALLS", "Reset", "Count", "Method");
-    bool tally = cross_file_call_has_strategy(store, project, "Tally", "Total", "lsp_type_dispatch");
+    bool tally =
+        cross_file_call_has_strategy(store, project, "Tally", "Total", "lsp_type_dispatch");
     cbm_store_close(store);
     cbm_pipeline_free(p);
     th_cleanup(tmp);
@@ -49380,9 +49403,9 @@ static char *rti_signature_ex(const char *db, const char *project, bool all_prop
     if (!s) {
         return NULL;
     }
-    static const char *const types[] = {"HANDLES", "HTTP_CALLS", "ASYNC_CALLS",    "DATA_FLOWS",
-                                        "CALLS",   "DEFINES",    "DEFINES_METHOD", "GRPC_CALLS",
-                                        "TESTS"};
+    static const char *const types[] = {"HANDLES",        "HTTP_CALLS", "ASYNC_CALLS",
+                                        "DATA_FLOWS",     "CALLS",      "DEFINES",
+                                        "DEFINES_METHOD", "GRPC_CALLS", "TESTS"};
     enum { RTI_TYPES = (int)(sizeof(types) / sizeof(types[0])), RTI_ROUTE_TYPES = 4 };
     char **lines = NULL;
     int n = 0;
@@ -49919,11 +49942,10 @@ TEST(grpc_routes_of_two_packages_stay_apart_issue953) {
  * ...ServiceClient is taken for a gRPC client, and the method is not a bare Get,
  * which is taken for a route registration (emit_service_edge). */
 #define RTI_CART_PROTO(package) RTI_CART_PROTO_HEAD("package " package ";\n\n")
-#define RTI_CART_PROTO_HEAD(head)           \
-    "syntax = \"proto3\";\n\n" head          \
-    "message Req {}\n\nmessage Resp {}\n\n" \
-    "service CartService {\n"               \
-    "  rpc GetCart (Req) returns (Resp);\n" \
+#define RTI_CART_PROTO_HEAD(head)                                           \
+    "syntax = \"proto3\";\n\n" head "message Req {}\n\nmessage Resp {}\n\n" \
+    "service CartService {\n"                                               \
+    "  rpc GetCart (Req) returns (Resp);\n"                                 \
     "}\n"
 #define RTI_GO_CONST(package) \
     "const CartService_GetCart_FullMethodName = \"/" package ".CartService/GetCart\"\n\n"
@@ -50405,13 +50427,13 @@ TEST(incremental_routes_python_grpc_module_key) {
  * so is a field that becomes a handler: app/late.go has its struct from a function,
  * no other package names it, and the only edge to a field `Later` is by name, to
  * the other one. A field no other struct has goes without an index from scratch. */
-#define RTI_MUX_ROUTES(more)                                                                      \
-    "package app\n\nimport (\n\t\"example.com/m/types\"\n\t\"github.com/gorilla/mux\"\n)\n\n"     \
-    "func Routes(r *mux.Router, set *types.HandlerSet) {\n"                                       \
-    "\tr.HandleFunc(\"/info\", set.Info).Methods(\"GET\")\n"                                      \
+#define RTI_MUX_ROUTES(more)                                                                  \
+    "package app\n\nimport (\n\t\"example.com/m/types\"\n\t\"github.com/gorilla/mux\"\n)\n\n" \
+    "func Routes(r *mux.Router, set *types.HandlerSet) {\n"                                   \
+    "\tr.HandleFunc(\"/info\", set.Info).Methods(\"GET\")\n"                                  \
     "\tr.HandleFunc(\"/alert\", set.Alert).Methods(\"POST\")\n" more "}\n"
-#define RTI_MUX_LATE(later)                                                                       \
-    "package types\n\nimport \"net/http\"\n\ntype LateSet struct {\n\tLater " later "\n}\n\n"     \
+#define RTI_MUX_LATE(later)                                                                   \
+    "package types\n\nimport \"net/http\"\n\ntype LateSet struct {\n\tLater " later "\n}\n\n" \
     "var _ http.Handler\n"
 #define RTI_MUX_ADMIN(field)                                                                      \
     "package admin\n\nimport \"net/http\"\n\ntype Admin struct {\n\tLater string\n" field "}\n\n" \
@@ -50432,22 +50454,22 @@ TEST(incremental_routes_go_mux_field_handler) {
         {"app/routes.go", RTI_MUX_ROUTES("")}};
     const rti_edit_t one_more = {
         "app/routes.go", RTI_MUX_ROUTES("\tr.HandleFunc(\"/about\", set.Info).Methods(\"GET\")\n")};
-    const rti_edit_t one_left = {
-        "admin/admin.go", RTI_MUX_ADMIN("\tAlert chan int\n\tStop  http.HandlerFunc\n")};
+    const rti_edit_t one_left = {"admin/admin.go",
+                                 RTI_MUX_ADMIN("\tAlert chan int\n\tStop  http.HandlerFunc\n")};
     const rti_edit_t came = {"types/late.go", RTI_MUX_LATE("http.HandlerFunc")};
     const rti_edit_t went = {"admin/admin.go", RTI_MUX_ADMIN("\tAlert http.HandlerFunc\n")};
     const struct {
         const rti_edit_t *edit;
         int route;
         const char *after;
-    } cases[] = {{&one_more, CBM_INCREMENTAL_ROUTE_CLOSURE_REPAIR,
-                  "HANDLES fdinc.types.HandlerSet.Info -> __route__GET__/about "},
-                 {&one_left, RTI_ANY_ROUTE,
-                  "HANDLES fdinc.types.HandlerSet.Alert -> __route__POST__/alert "},
-                 {&came, RTI_ANY_ROUTE,
-                  "HANDLES fdinc.types.LateSet.Later -> __route__GET__/later "},
-                 {&went, CBM_INCREMENTAL_ROUTE_CLOSURE_REPAIR,
-                  "HANDLES fdinc.types.HandlerSet.Info -> __route__GET__/info "}};
+    } cases[] = {
+        {&one_more, CBM_INCREMENTAL_ROUTE_CLOSURE_REPAIR,
+         "HANDLES fdinc.types.HandlerSet.Info -> __route__GET__/about "},
+        {&one_left, RTI_ANY_ROUTE,
+         "HANDLES fdinc.types.HandlerSet.Alert -> __route__POST__/alert "},
+        {&came, RTI_ANY_ROUTE, "HANDLES fdinc.types.LateSet.Later -> __route__GET__/later "},
+        {&went, CBM_INCREMENTAL_ROUTE_CLOSURE_REPAIR,
+         "HANDLES fdinc.types.HandlerSet.Info -> __route__GET__/info "}};
     int wrong = 0;
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         const rti_case_t c = {.name = cases[i].after,
@@ -50490,41 +50512,41 @@ typedef struct {
     const char *method;
     bool called; /* the callers' GET meets the Route's method */
 } rti_web_t;
-#define RTI_GO_LIST(body)                                                         \
-    "package web\n\nimport \"net/http\"\n\n"                                      \
-    "func List(w http.ResponseWriter, r *http.Request) {" body "}\n\n"            \
+#define RTI_GO_LIST(body)                                              \
+    "package web\n\nimport \"net/http\"\n\n"                           \
+    "func List(w http.ResponseWriter, r *http.Request) {" body "}\n\n" \
     "func Show(w http.ResponseWriter, r *http.Request) {}\n"
-#define RTI_GO_PLAIN(path, handler)                                                 \
-    "package web\n\nimport \"net/http\"\n\nfunc Routes() { http.HandleFunc(\"" path \
-    "\", " handler ") }\n"
-#define RTI_GO_MUX(path, handler)                                           \
-    "package web\n\nimport \"github.com/gorilla/mux\"\n\n"                  \
-    "func Routes(r *mux.Router) {\n\tr.Path(\"" path                        \
-    "\").Methods(\"GET\").HandlerFunc(" handler ")\n}\n"
-#define RTI_GO_FIELDS(body)                                                         \
+#define RTI_GO_PLAIN(path, handler)                                                                \
+    "package web\n\nimport \"net/http\"\n\nfunc Routes() { http.HandleFunc(\"" path "\", " handler \
+    ") }\n"
+#define RTI_GO_MUX(path, handler)                                                                \
+    "package web\n\nimport \"github.com/gorilla/mux\"\n\n"                                       \
+    "func Routes(r *mux.Router) {\n\tr.Path(\"" path "\").Methods(\"GET\").HandlerFunc(" handler \
+    ")\n}\n"
+#define RTI_GO_FIELDS(body)                                                              \
     "package web\n\nimport \"net/http\"\n\ntype Set struct {\n\tList http.HandlerFunc\n" \
     "\tShow http.HandlerFunc\n}\n\nfunc size() int { return " body " }\n"
-#define RTI_GO_FIELD(path, handler)                                         \
-    "package web\n\nimport \"github.com/gorilla/mux\"\n\n"                  \
-    "func Routes(r *mux.Router, s *Set) {\n\tr.HandleFunc(\"" path          \
-    "\", s." handler ").Methods(\"GET\")\n}\n"
-#define RTI_JS_LIST(body)                                                           \
-    "function list(req, res) { res.send(" body "); }\n"                             \
+#define RTI_GO_FIELD(path, handler)                                                 \
+    "package web\n\nimport \"github.com/gorilla/mux\"\n\n"                          \
+    "func Routes(r *mux.Router, s *Set) {\n\tr.HandleFunc(\"" path "\", s." handler \
+    ").Methods(\"GET\")\n}\n"
+#define RTI_JS_LIST(body)                               \
+    "function list(req, res) { res.send(" body "); }\n" \
     "function show(req, res) { res.send('y'); }\nmodule.exports = { list, show };\n"
-#define RTI_JS_ROUTES(lines)                                                     \
+#define RTI_JS_ROUTES(lines)                                                           \
     "const express = require('express');\nconst { list, show } = require('./list');\n" \
     "const app = express();\n" lines "\n"
-#define RTI_PHP_LIST(body)                                                       \
-    "<?php\nnamespace App\\Http\\Controllers;\nclass ItemController {\n"         \
-    "    public function index() { return " body "; }\n"                         \
+#define RTI_PHP_LIST(body)                                               \
+    "<?php\nnamespace App\\Http\\Controllers;\nclass ItemController {\n" \
+    "    public function index() { return " body "; }\n"                 \
     "    public function show() { return 2; }\n}\n"
-#define RTI_PHP_ROUTES(path, handler)                                             \
-    "<?php\nuse App\\Http\\Controllers\\ItemController;\n"                        \
-    "use Illuminate\\Support\\Facades\\Route;\nRoute::get('" path                 \
+#define RTI_PHP_ROUTES(path, handler)                             \
+    "<?php\nuse App\\Http\\Controllers\\ItemController;\n"        \
+    "use Illuminate\\Support\\Facades\\Route;\nRoute::get('" path \
     "', [ItemController::class, '" handler "']);\n"
 #define RTI_PY_LIST(body) \
     "def list_things():\n    return " body "\n\n\ndef show_things():\n    return 2\n"
-#define RTI_PY_ROUTES(path, handler)                                       \
+#define RTI_PY_ROUTES(path, handler)                                                 \
     "from flask import Flask\n\nfrom shop.views import list_things, show_things\n\n" \
     "app = Flask(__name__)\napp.add_url_rule('" path "', 'things', " handler ")\n"
 static const rti_web_t RTI_WEB[] = {
@@ -50534,8 +50556,7 @@ static const rti_web_t RTI_WEB[] = {
     {"gorilla/mux", "web/list.go", RTI_GO_LIST(""), RTI_GO_LIST(" _ = 1 "), "web/routes.go",
      RTI_GO_MUX("/things", "List"), RTI_GO_MUX("/goods", "List"), RTI_GO_MUX("/things", "Show"),
      "fdinc.web.List", "fdinc.web.Show", "GET", true},
-    {"gorilla/mux, a field", "web/list.go", RTI_GO_FIELDS("1"),
-     RTI_GO_FIELDS("2"), "web/routes.go",
+    {"gorilla/mux, a field", "web/list.go", RTI_GO_FIELDS("1"), RTI_GO_FIELDS("2"), "web/routes.go",
      RTI_GO_FIELD("/things", "List"), RTI_GO_FIELD("/goods", "List"),
      RTI_GO_FIELD("/things", "Show"), "fdinc.web.Set.List", "fdinc.web.Set.Show", "GET", true},
     {"express", "web/list.js", RTI_JS_LIST("'x'"), RTI_JS_LIST("'xx'"), "web/routes.js",
@@ -50553,7 +50574,7 @@ static const rti_web_t RTI_WEB[] = {
      "fdinc.shop.views.show_things", "ANY", false},
 };
 enum { RTI_WEB_COUNT = sizeof(RTI_WEB) / sizeof(RTI_WEB[0]) };
-#define RTI_JS_CALLER(name, path)                                      \
+#define RTI_JS_CALLER(name, path) \
     "const axios = require('axios');\nfunction " name "() { return axios.get('" path "'); }\n"
 static const char RTI_PY_CALL_TEST[] =
     "import requests\n\n\ndef test_things():\n    assert requests.get('/things')\n";
@@ -50628,11 +50649,11 @@ TEST(incremental_routes_follow_the_registering_file_parallel) {
 
 /* An update touches no HANDLES edge that another registration, a decorator or a
  * file convention makes on the same Route. */
-#define RTI_PY_DECORATED(path, body)                                                \
-    "from flask import Flask\n\napp = Flask(__name__)\n\n\n@app.get('" path         \
+#define RTI_PY_DECORATED(path, body)                                        \
+    "from flask import Flask\n\napp = Flask(__name__)\n\n\n@app.get('" path \
     "')\ndef own():\n    return " body "\n"
-#define RTI_TS_DECORATED(path, body)                                                      \
-    "import { Controller, Get } from '@nestjs/common';\n\n@Controller('" path       \
+#define RTI_TS_DECORATED(path, body)                                          \
+    "import { Controller, Get } from '@nestjs/common';\n\n@Controller('" path \
     "')\nexport class OwnController {\n  @Get()\n  own() { return " body "; }\n}\n"
 TEST(incremental_routes_keep_the_other_handlers) {
     static const char MOVED[] = RTI_JS_ROUTES("app.get('/goods', list);");
@@ -50666,7 +50687,8 @@ TEST(incremental_routes_keep_the_other_handlers) {
          LIST_ROW,
          NULL},
         {"a handler of a third file takes over",
-         {"web/more.js", "function more(req, res) { res.send('m'); }\nmodule.exports = { more };\n"},
+         {"web/more.js",
+          "function more(req, res) { res.send('m'); }\nmodule.exports = { more };\n"},
          RTI_JS_ROUTES("app.get('/things', list);"),
          {"web/routes.js",
           RTI_JS_ROUTES("const { more } = require('./more');\napp.get('/things', more);")},
@@ -50774,22 +50796,21 @@ TEST(incremental_routes_decorator_and_registration_move_together) {
                                 {"web/routes.js", RTI_JS_ROUTES("app.get('/goods', list);")}};
     int wrong = 0;
     for (int fillers = 0; fillers <= 60; fillers += 60) {
-        const rti_case_t c = {
-            .name = "a decorator and a registration move together",
-            .fillers = fillers,
-            .extra = files,
-            .n_extra = sizeof(files) / sizeof(files[0]),
-            .edits = edits,
-            .n_edits = 2,
-            .want_route = CBM_INCREMENTAL_ROUTE_CLOSURE_REPAIR,
-            .base_qn = "__route__GET__/things",
-            .after_qn = "__route__GET__/things",
-            .after_present = true,
-            .all_props = true,
-            .base_call = "HANDLES fdinc.src.own.controller.OwnController.own -> "
-                         "__route__GET__/things ",
-            .after_call = "HANDLES fdinc.src.own.controller.OwnController.own -> "
-                          "__route__GET__/goods "};
+        const rti_case_t c = {.name = "a decorator and a registration move together",
+                              .fillers = fillers,
+                              .extra = files,
+                              .n_extra = sizeof(files) / sizeof(files[0]),
+                              .edits = edits,
+                              .n_edits = 2,
+                              .want_route = CBM_INCREMENTAL_ROUTE_CLOSURE_REPAIR,
+                              .base_qn = "__route__GET__/things",
+                              .after_qn = "__route__GET__/things",
+                              .after_present = true,
+                              .all_props = true,
+                              .base_call = "HANDLES fdinc.src.own.controller.OwnController.own -> "
+                                           "__route__GET__/things ",
+                              .after_call = "HANDLES fdinc.src.own.controller.OwnController.own -> "
+                                            "__route__GET__/goods "};
         wrong += rti_run_case(&c, NULL) != 0;
     }
     ASSERT_EQ(wrong, 0);
@@ -50869,7 +50890,7 @@ TEST(route_decorator_of_a_long_path) {
  * the handler's file. When the method goes, the file is read again: the name
  * leads to another controller now, or nowhere. */
 TEST(incremental_routes_of_a_handler_named_in_a_string) {
-#define RTI_CONTROLLER(name, methods)                                      \
+#define RTI_CONTROLLER(name, methods) \
     "<?php\nnamespace App\\Http\\Controllers;\nclass " name " {\n" methods "}\n"
 #define RTI_PHP_METHOD(name) "    public function " name "() { return 1; }\n"
     static const char ITEMS[] = "app/Http/Controllers/ItemController.php";
@@ -50909,11 +50930,11 @@ TEST(incremental_routes_of_a_handler_named_in_a_string) {
 /* One name in two files, as build tags have it, is one node. Each file is read
  * by some worker and registers the path with its own handler: the CALLS edge
  * names both, in every full index, and so an edit of either keeps its edge. */
-#define RTI_TAGGED(tag, handler)                                                    \
-    "//go:build " tag "\n\npackage srv\n\nimport \"net/http\"\n\nfunc Setup() {\n"     \
+#define RTI_TAGGED(tag, handler)                                                   \
+    "//go:build " tag "\n\npackage srv\n\nimport \"net/http\"\n\nfunc Setup() {\n" \
     "\thttp.HandleFunc(\"/x\", " handler ")\n}\n"
-#define RTI_TAG_HANDLER(name, body)                                                 \
-    "package srv\n\nimport \"net/http\"\n\nfunc " name                               \
+#define RTI_TAG_HANDLER(name, body)                    \
+    "package srv\n\nimport \"net/http\"\n\nfunc " name \
     "(w http.ResponseWriter, r *http.Request) {\n\t_ = " body "\n}\n"
 static const rti_edit_t RTI_TAGS[] = {{"go.mod", "module example.com/m\n\ngo 1.22\n"},
                                       {"srv/a.go", RTI_TAG_HANDLER("A", "1")},
@@ -50937,7 +50958,8 @@ TEST(route_handlers_of_one_name_in_two_files_are_the_same_in_every_index) {
         cbm_store_t *s = fdi_index(repo, db) == 0 ? cbm_store_open_path(db) : NULL;
         cbm_edge_t *edges = NULL;
         int count = 0;
-        if (s && cbm_store_find_edges_by_type(s, "fdinc", "CALLS", &edges, &count) == CBM_STORE_OK) {
+        if (s &&
+            cbm_store_find_edges_by_type(s, "fdinc", "CALLS", &edges, &count) == CBM_STORE_OK) {
             for (int i = 0; i < count; i++) {
                 right += strstr(edges[i].properties_json,
                                 "\"handlers\":[\"fdinc.srv.A\",\"fdinc.srv.B\"]") != NULL;
@@ -51107,8 +51129,8 @@ TEST(incremental_routes_keep_the_links_of_other_projects) {
         snprintf(db, sizeof(db), "%s/inc.db", tmp);
         rti_write_project(repo, 0);
         rti_apply(repo, files, sizeof(files) / sizeof(files[0]));
-        bool ok = fdi_index(repo, db) == 0 &&
-                  rti_cross_edge(db, cases[i].source, cases[i].route, true);
+        bool ok =
+            fdi_index(repo, db) == 0 && rti_cross_edge(db, cases[i].source, cases[i].route, true);
         rti_apply(repo, &cases[i].edit, 1);
         cbm_pipeline_incremental_test_reset_faults();
         ok = ok && fdi_index(repo, db) == 0 &&
@@ -51311,11 +51333,11 @@ TEST(incremental_routes_grpc_client_package_changed_issue953) {
 }
 
 /* go-kit's gRPC client (issue #3537): `service` is the Go expression it is given. */
-#define RTI_KIT_CALLER(service, note)                                                         \
-    "package web\n\nimport (\n\tgrpctransport \"github.com/go-kit/kit/transport/grpc\"\n\n"   \
-    "\t\"example.com/m/names\"\n)\n\n// " note "\nfunc Show(conn any) {\n"                     \
+#define RTI_KIT_CALLER(service, note)                                                       \
+    "package web\n\nimport (\n\tgrpctransport \"github.com/go-kit/kit/transport/grpc\"\n\n" \
+    "\t\"example.com/m/names\"\n)\n\n// " note "\nfunc Show(conn any) {\n"                  \
     "\tgrpctransport.NewClient(conn, " service ", \"GetCart\", nil, nil, names.Reply{})\n}\n"
-#define RTI_KIT_NAMES(a, b)                                                              \
+#define RTI_KIT_NAMES(a, b) \
     "package names\n\nconst Cart = \"" a "\"\nconst Other = \"" b "\"\n\ntype Reply struct{}\n"
 #define RTI_KIT_CALL "GRPC_CALLS fdinc.web.Show -> __grpc__cart.v1.CartService/GetCart "
 
@@ -51431,15 +51453,15 @@ TEST(incremental_routes_grpc_client_of_another_module_issue953) {
 TEST(incremental_routes_grpc_service_without_package_issue953) {
     const rti_edit_t bare = {"proto/cart.proto", RTI_CART_PROTO_HEAD("")};
     const rti_case_t c = {.name = "service without a package added",
-                    .edits = &bare,
-                    .want_route = RTI_ANY_ROUTE,
-                    .base_qn = RTI_GRPC_V1,
-                    .after_qn = "__grpc__.CartService/GetCart",
-                    .after_present = true,
-                    .base_call = RTI_GO_CALL("__grpc__.CartService/GetCart"),
-                    .after_call = RTI_GO_CALL("__grpc__.CartService/GetCart")};
-    const char *client = RTI_GO_CLIENT(
-        "const CartService_GetCart_FullMethodName = \"/CartService/GetCart\"\n\n");
+                          .edits = &bare,
+                          .want_route = RTI_ANY_ROUTE,
+                          .base_qn = RTI_GRPC_V1,
+                          .after_qn = "__grpc__.CartService/GetCart",
+                          .after_present = true,
+                          .base_call = RTI_GO_CALL("__grpc__.CartService/GetCart"),
+                          .after_call = RTI_GO_CALL("__grpc__.CartService/GetCart")};
+    const char *client =
+        RTI_GO_CLIENT("const CartService_GetCart_FullMethodName = \"/CartService/GetCart\"\n\n");
     ASSERT_EQ(rti_run_go_grpc(c, client), 0);
     PASS();
 }
@@ -51927,7 +51949,8 @@ TEST(incremental_route_tests_handler_gone) {
 }
 
 TEST(incremental_route_tests_handler_arrives) {
-    ASSERT_EQ(dfi_run_tests("route arrives", DFI_API_NO_ROUTE_PY, DFI_API_PY, RTI_ANY_ROUTE, 0, 1), 0);
+    ASSERT_EQ(dfi_run_tests("route arrives", DFI_API_NO_ROUTE_PY, DFI_API_PY, RTI_ANY_ROUTE, 0, 1),
+              0);
     PASS();
 }
 
@@ -52010,12 +52033,12 @@ static int route_tests_case(int pad_files, const char *db_name) {
     cbm_store_t *s = rust_fixture_run(tmp, pad_files, db_name, &p);
     ASSERT_NOT_NULL(s);
     const char *project = cbm_pipeline_project_name(p);
-    int requests = http_calls_to_route(s, project, "test_own_app", "__route__GET__/v1/own") +
-                   http_calls_to_route(s, project, "test_unserved", "__route__GET__/v1/nobody") +
-                   http_calls_to_route(s, project, "fetch", "__route__GET__/v1/items") +
-                   http_calls_to_route(s, project, "test_constant",
-                                       "__route__GET__/var/log/app.log") +
-                   http_calls_to_route(s, project, "helper", "__route__GET__/v1/items");
+    int requests =
+        http_calls_to_route(s, project, "test_own_app", "__route__GET__/v1/own") +
+        http_calls_to_route(s, project, "test_unserved", "__route__GET__/v1/nobody") +
+        http_calls_to_route(s, project, "fetch", "__route__GET__/v1/items") +
+        http_calls_to_route(s, project, "test_constant", "__route__GET__/var/log/app.log") +
+        http_calls_to_route(s, project, "helper", "__route__GET__/v1/items");
     int served = 0;
     int total = 0;
     cbm_edge_t *edges = NULL;
@@ -57502,16 +57525,17 @@ static void write_cpp_gtest_view_guard_fixture(const char *tmp, int pad_files) {
                     "int s01() { return 1; }\nint s02() { return 2; }\nint s03() { return 3; }\n"
                     "int s04() { return 4; }\nint s05() { return 5; }\nint s06() { return 6; }\n"
                     "int s07() { return 7; }\n");
-    write_temp_file(tmp, "test/views_test.cc",
-                    "#include \"../lib/sites.h\"\n"
-                    "TEST(OneLine, Local) { struct L { int f() { return s01(); } }; L().f(); }\n"
-                    "TEST(Span, Local) { struct L { int f() {\n"
-                    "  return s02();\n"
-                    "} }; L().f(); }\n"
-                    "static int helper3() { return s03(); } TEST(Pair, Helper) { s04(); helper3(); }\n"
-                    "#define MY_SUITE2 RealSuite2\n"
-                    "TEST(MY_SUITE2, A) { s05(); } TEST(Other2, B) { s06(); }\n"
-                    "TEST(Plain, One) { s07(); }\n");
+    write_temp_file(
+        tmp, "test/views_test.cc",
+        "#include \"../lib/sites.h\"\n"
+        "TEST(OneLine, Local) { struct L { int f() { return s01(); } }; L().f(); }\n"
+        "TEST(Span, Local) { struct L { int f() {\n"
+        "  return s02();\n"
+        "} }; L().f(); }\n"
+        "static int helper3() { return s03(); } TEST(Pair, Helper) { s04(); helper3(); }\n"
+        "#define MY_SUITE2 RealSuite2\n"
+        "TEST(MY_SUITE2, A) { s05(); } TEST(Other2, B) { s06(); }\n"
+        "TEST(Plain, One) { s07(); }\n");
     for (int i = 0; i < pad_files; i++) {
         char name[64];
         char body[128];
@@ -57587,12 +57611,9 @@ static int view_guard_edges(const ViewGuardEdge *edges, size_t n) {
  * one-line test's call is still at the test. */
 TEST(pipeline_cpp_gtest_view_guard_local_class_method) {
     static const ViewGuardEdge edges[] = {
-        {VG_TEST("OneLine_Local"), ".lib.sites.s01", 0},
-        {VG_FILE, ".lib.sites.s01", 1},
-        {VG_TEST("Span_Local"), ".lib.sites.s02", 0},
-        {VG_FILE, ".lib.sites.s02", 1},
-        {VG_TEST("Plain_One"), ".lib.sites.s07", 1},
-        {VG_FILE, ".lib.sites.s07", 0},
+        {VG_TEST("OneLine_Local"), ".lib.sites.s01", 0}, {VG_FILE, ".lib.sites.s01", 1},
+        {VG_TEST("Span_Local"), ".lib.sites.s02", 0},    {VG_FILE, ".lib.sites.s02", 1},
+        {VG_TEST("Plain_One"), ".lib.sites.s07", 1},     {VG_FILE, ".lib.sites.s07", 0},
     };
     ASSERT_EQ(view_guard_edges(edges, sizeof(edges) / sizeof(edges[0])), 0);
     PASS();
@@ -58596,8 +58617,7 @@ static bool listing_order_same_graph(const char *workers) {
         snprintf(body, sizeof(body), "package com.demo.util\n\nfun helper%d(): Int = %d\n", i, i);
         write_temp_file(root, name, body);
     }
-    write_temp_file(root, "src/run.rs",
-                    "pub fn run(target: &Unknown) {\n    target.kind();\n}\n");
+    write_temp_file(root, "src/run.rs", "pub fn run(target: &Unknown) {\n    target.kind();\n}\n");
     write_temp_file(root, "java/com/demo/app/Caller.java",
                     "package com.demo.app;\n\nimport com.demo.dto.Missing;\n\n"
                     "public class Caller {\n    public long run(Missing m) {\n"
@@ -58766,9 +58786,9 @@ static uint64_t lsp_lookup_work_shape(lsp_work_shape_t shape, int n) {
                                   "}\n");
         len = (size_t)snprintf(body, cap, "package calc\n\n");
         for (int i = 0; i < n && len < cap; i++) {
-            len += (size_t)snprintf(body + len, cap - len,
-                                    "fun case%d(c: Calc, x: Int): Int = c.add(x, %d) + x * 2\n", i,
-                                    i);
+            len +=
+                (size_t)snprintf(body + len, cap - len,
+                                 "fun case%d(c: Calc, x: Int): Int = c.add(x, %d) + x * 2\n", i, i);
         }
         snprintf(path, sizeof(path), "%s/calc/Cases.kt", tmp);
     } else {
@@ -58777,9 +58797,9 @@ static uint64_t lsp_lookup_work_shape(lsp_work_shape_t shape, int n) {
                                "    int add(int a, int b) { return a + b; }\n"
                                "};\n\n");
         for (int i = 0; i < n && len < cap; i++) {
-            len += (size_t)snprintf(
-                body + len, cap - len,
-                "int case%d(Calc &c, int x) { return c.add(x, %d) + x * 2; }\n", i, i);
+            len += (size_t)snprintf(body + len, cap - len,
+                                    "int case%d(Calc &c, int x) { return c.add(x, %d) + x * 2; }\n",
+                                    i, i);
         }
         snprintf(path, sizeof(path), "%s/cases.cpp", tmp);
     }
@@ -58954,9 +58974,8 @@ TEST(pipeline_lsp_index_find_agrees_with_the_matcher) {
          * without a span, and through the bare name alone; an answer to a call
          * that needs the engine; two or more rows that are this call's. */
         answered += by_matcher != NULL;
-        bool tail_only =
-            allow_tail && by_matcher &&
-            !cbm_pipeline_find_lsp_resolution_in_graph(&arr, &call, false, NULL, NULL);
+        bool tail_only = allow_tail && by_matcher &&
+                         !cbm_pipeline_find_lsp_resolution_in_graph(&arr, &call, false, NULL, NULL);
         tail_answered += tail_only;
         if (tail_only) {
             bool at_occurrence = cbm_pipeline_source_site_present(by_matcher->site_start_byte,
@@ -58964,8 +58983,7 @@ TEST(pipeline_lsp_index_find_agrees_with_the_matcher) {
             tail_exact += at_occurrence;
             tail_legacy += !at_occurrence;
             tail_by_bare_name += !cbm_pipeline_qn_class_method_tail_eq(
-                by_matcher->caller_qn,
-                cbm_pipeline_qn_class_method_tail(call.enclosing_func_qn));
+                by_matcher->caller_qn, cbm_pipeline_qn_class_method_tail(call.enclosing_func_qn));
         }
         needs_engine_answered += by_matcher && call.requires_lsp_resolution;
         int mine = 0;
@@ -59077,8 +59095,7 @@ TEST(pipeline_lsp_index_own_caller_disagreement_ends_the_lookup) {
     /* Without the two disagreeing rows the same call takes the tail row. */
     CBMResolvedCallArray tail_only = {&rows[2], 1, 1};
     cbm_pipeline_lsp_index_build(&idx, &tail_only, NULL, NULL, true);
-    ASSERT_TRUE(cbm_pipeline_lsp_index_find(&idx, &tail_only, &call, true, NULL, NULL) ==
-                &rows[2]);
+    ASSERT_TRUE(cbm_pipeline_lsp_index_find(&idx, &tail_only, &call, true, NULL, NULL) == &rows[2]);
     cbm_pipeline_lsp_index_free(&idx);
     PASS();
 }
@@ -59329,8 +59346,7 @@ TEST(pipeline_rust_axum_qualified_handler_handles_edge_issue2883) {
     write_temp_file(tmp, "src/api/mod.rs", "pub mod responses;\npub mod chat;\n");
     write_temp_file(tmp, "src/api/responses.rs",
                     "pub async fn handle() -> &'static str { \"ok\" }\n");
-    write_temp_file(tmp, "src/api/chat.rs",
-                    "pub async fn handle() -> &'static str { \"chat\" }\n");
+    write_temp_file(tmp, "src/api/chat.rs", "pub async fn handle() -> &'static str { \"chat\" }\n");
     write_temp_file(tmp, "src/compat/mod.rs", "pub mod axum_extra;\n");
     write_temp_file(tmp, "src/compat/axum_extra/mod.rs", "pub mod handler;\n");
     write_temp_file(tmp, "src/compat/axum_extra/handler.rs",
@@ -59360,7 +59376,8 @@ TEST(pipeline_rust_axum_qualified_handler_handles_edge_issue2883) {
     ASSERT_EQ(named_edge_count(s, project, "HANDLES", "ping", "/ping"), 0);
     cbm_node_t *nodes = NULL;
     int node_count = 0;
-    ASSERT_EQ(cbm_store_find_nodes_by_name(s, project, "handle", &nodes, &node_count), CBM_STORE_OK);
+    ASSERT_EQ(cbm_store_find_nodes_by_name(s, project, "handle", &nodes, &node_count),
+              CBM_STORE_OK);
     ASSERT_EQ(node_count, 2);
     int64_t resp_id = 0;
     int64_t chat_id = 0;
@@ -59424,59 +59441,58 @@ static int go_factory_handler_pipeline_case_issue2883(bool parallel) {
         FAIL("tmpdir");
     }
     write_temp_file(tmp, "go.mod", "module example.com/srv\n\ngo 1.22\n");
-    write_temp_file(
-        tmp, "mw/logging.go",
-        "package mw\n"
-        "import \"net/http\"\n"
-        "type Store struct{}\n"
-        "func (s *Store) Get(k string) string { return k }\n"
-        "type LoggingMiddleware struct{}\n"
-        "func (l *LoggingMiddleware) Handler() http.Handler { return nil }\n"
-        "type Unrelated struct{}\n"
-        "func (u *Unrelated) ready() {}\n"
-        "func Logger() {}\n");
-    write_temp_file(
-        tmp, "ingress/admin.go",
-        "package ingress\n"
-        "import (\n"
-        "    \"net/http\"\n"
-        "    \"github.com/gin-gonic/gin\"\n"
-        "    \"github.com/labstack/echo/v4/middleware\"\n"
-        "    \"github.com/prometheus/client_golang/prometheus/promhttp\"\n"
-        "    \"go.etcd.io/etcd/client/v3\"\n"
-        ")\n"
-        "type Deps struct{}\n"
-        "type Ctrl struct{}\n"
-        "func (c *Ctrl) Create(d *Deps) gin.HandlerFunc { return nil }\n"
-        "func (c *Ctrl) ViewCart(w http.ResponseWriter, r *http.Request) {}\n"
-        "type Decoy struct{}\n"
-        "func (o *Decoy) Create(d *Deps) gin.HandlerFunc { return nil }\n"
-        "type API struct{}\n"
-        "func (a *API) ready(f http.HandlerFunc) http.HandlerFunc { return f }\n"
-        "func (a *API) searchLabelNames(w http.ResponseWriter, r *http.Request) {}\n"
-        "func (a *API) targetMetadata(w http.ResponseWriter, r *http.Request) {}\n"
-        "func adminAccountsList(d *Deps) gin.HandlerFunc { return nil }\n"
-        "func listUsers(d *Deps) gin.HandlerFunc { return nil }\n"
-        "func withAuth(next http.HandlerFunc) http.HandlerFunc { return next }\n"
-        "func secretUsers(w http.ResponseWriter, r *http.Request) {}\n"
-        "func WithPrefix() {}\n"
-        "func register(g *gin.RouterGroup, d *Deps, ctrl *Ctrl, api *API, paramH http.HandlerFunc, baseUrl string) {\n"
-        "    wrap := func(f http.HandlerFunc) http.HandlerFunc { return f }\n"
-        "    g.GET(\"/accounts\", adminAccountsList(d))\n"
-        "    g.POST(\"/orders\", ctrl.Create(d))\n"
-        "    g.HandleFunc(baseUrl+\"/cart\", ctrl.ViewCart)\n"
-        "    g.Handle(\"/metrics\", promhttp.Handler())\n"
-        "    g.Get(\"/search/label_names\", api.ready(api.searchLabelNames))\n"
-        "    g.Get(\"/targets/metadata\", wrap(api.targetMetadata))\n"
-        "    g.Get(\"/secret\", withAuth(secretUsers))\n"
-        "    g.Get(\"/secret-param\", withAuth(paramH))\n"
-        "    g.Get(\"/secret-ext\", withAuth(promhttp.Handler))\n"
-        "    g.GET(\"/echo-multi\", listUsers(d), middleware.Logger())\n"
-        "}\n"
-        "type EtcdBarrier struct{ key string }\n"
-        "func readWaiters(cli *clientv3.Client, b *EtcdBarrier) {\n"
-        "    cli.Get(b.key+\"/waiters\", WithPrefix())\n"
-        "}\n");
+    write_temp_file(tmp, "mw/logging.go",
+                    "package mw\n"
+                    "import \"net/http\"\n"
+                    "type Store struct{}\n"
+                    "func (s *Store) Get(k string) string { return k }\n"
+                    "type LoggingMiddleware struct{}\n"
+                    "func (l *LoggingMiddleware) Handler() http.Handler { return nil }\n"
+                    "type Unrelated struct{}\n"
+                    "func (u *Unrelated) ready() {}\n"
+                    "func Logger() {}\n");
+    write_temp_file(tmp, "ingress/admin.go",
+                    "package ingress\n"
+                    "import (\n"
+                    "    \"net/http\"\n"
+                    "    \"github.com/gin-gonic/gin\"\n"
+                    "    \"github.com/labstack/echo/v4/middleware\"\n"
+                    "    \"github.com/prometheus/client_golang/prometheus/promhttp\"\n"
+                    "    \"go.etcd.io/etcd/client/v3\"\n"
+                    ")\n"
+                    "type Deps struct{}\n"
+                    "type Ctrl struct{}\n"
+                    "func (c *Ctrl) Create(d *Deps) gin.HandlerFunc { return nil }\n"
+                    "func (c *Ctrl) ViewCart(w http.ResponseWriter, r *http.Request) {}\n"
+                    "type Decoy struct{}\n"
+                    "func (o *Decoy) Create(d *Deps) gin.HandlerFunc { return nil }\n"
+                    "type API struct{}\n"
+                    "func (a *API) ready(f http.HandlerFunc) http.HandlerFunc { return f }\n"
+                    "func (a *API) searchLabelNames(w http.ResponseWriter, r *http.Request) {}\n"
+                    "func (a *API) targetMetadata(w http.ResponseWriter, r *http.Request) {}\n"
+                    "func adminAccountsList(d *Deps) gin.HandlerFunc { return nil }\n"
+                    "func listUsers(d *Deps) gin.HandlerFunc { return nil }\n"
+                    "func withAuth(next http.HandlerFunc) http.HandlerFunc { return next }\n"
+                    "func secretUsers(w http.ResponseWriter, r *http.Request) {}\n"
+                    "func WithPrefix() {}\n"
+                    "func register(g *gin.RouterGroup, d *Deps, ctrl *Ctrl, api *API, paramH "
+                    "http.HandlerFunc, baseUrl string) {\n"
+                    "    wrap := func(f http.HandlerFunc) http.HandlerFunc { return f }\n"
+                    "    g.GET(\"/accounts\", adminAccountsList(d))\n"
+                    "    g.POST(\"/orders\", ctrl.Create(d))\n"
+                    "    g.HandleFunc(baseUrl+\"/cart\", ctrl.ViewCart)\n"
+                    "    g.Handle(\"/metrics\", promhttp.Handler())\n"
+                    "    g.Get(\"/search/label_names\", api.ready(api.searchLabelNames))\n"
+                    "    g.Get(\"/targets/metadata\", wrap(api.targetMetadata))\n"
+                    "    g.Get(\"/secret\", withAuth(secretUsers))\n"
+                    "    g.Get(\"/secret-param\", withAuth(paramH))\n"
+                    "    g.Get(\"/secret-ext\", withAuth(promhttp.Handler))\n"
+                    "    g.GET(\"/echo-multi\", listUsers(d), middleware.Logger())\n"
+                    "}\n"
+                    "type EtcdBarrier struct{ key string }\n"
+                    "func readWaiters(cli *clientv3.Client, b *EtcdBarrier) {\n"
+                    "    cli.Get(b.key+\"/waiters\", WithPrefix())\n"
+                    "}\n");
     for (int i = 0; parallel && i < 52; i++) {
         char rel[64];
         char body[128];
@@ -59497,7 +59513,8 @@ static int go_factory_handler_pipeline_case_issue2883(bool parallel) {
     ASSERT_EQ(named_edge_count(s, project, "HANDLES", "adminAccountsList", "/accounts"), 1);
     ASSERT_EQ(named_edge_count(s, project, "HANDLES", "Create", "/orders"), 1);
     ASSERT_EQ(named_edge_count(s, project, "HANDLES", "ViewCart", "/cart"), 1);
-    ASSERT_EQ(named_edge_count(s, project, "HANDLES", "searchLabelNames", "/search/label_names"), 1);
+    ASSERT_EQ(named_edge_count(s, project, "HANDLES", "searchLabelNames", "/search/label_names"),
+              1);
     ASSERT_EQ(named_edge_count(s, project, "HANDLES", "ready", "/search/label_names"), 0);
     ASSERT_EQ(named_edge_count(s, project, "HANDLES", "targetMetadata", "/targets/metadata"), 1);
     ASSERT_EQ(named_edge_count(s, project, "HANDLES", "secretUsers", "/secret"), 1);
@@ -59568,85 +59585,89 @@ static int go_mux_chain_case(bool parallel) {
     write_temp_file(tmp, "go.mod",
                     "module example.com/cart\n\ngo 1.22\n\n"
                     "require github.com/gorilla/mux v1.8.1\n");
-    write_temp_file(tmp, "routes.go",
-                    "package cart\n"
-                    "\n"
-                    "import (\n"
-                    "\t\"net/http\"\n"
-                    "\n"
-                    "\t\"github.com/gorilla/mux\"\n"
-                    ")\n"
-                    "\n"
-                    "const basePath = \"/cart/v1\"\n"
-                    "\n"
-                    "type API struct {\n"
-                    "\thealth  http.HandlerFunc\n"
-                    "\tonReady http.HandlerFunc\n"
-                    "\ttwice   http.HandlerFunc\n"
-                    "\tonDone  chan int\n"
-                    "}\n"
-                    "\n"
-                    "type Admin struct{ twice http.HandlerFunc }\n"
-                    "\n"
-                    "func (a *API) remove(w http.ResponseWriter, r *http.Request) {}\n"
-                    "\n"
-                    "func list(w http.ResponseWriter, r *http.Request)    {}\n"
-                    "func create(w http.ResponseWriter, r *http.Request)  {}\n"
-                    "func replace(w http.ResponseWriter, r *http.Request) {}\n"
-                    "func item(w http.ResponseWriter, r *http.Request)    {}\n"
-                    "func search(w http.ResponseWriter, r *http.Request)  {}\n"
-                    "func files(w http.ResponseWriter, r *http.Request)   {}\n"
-                    "func health(w http.ResponseWriter, r *http.Request)  {}\n"
-                    "func hidden(w http.ResponseWriter, r *http.Request)  {}\n"
-                    "\n"
-                    "func newCheckout(d int) http.Handler { return nil }\n"
-                    "\n"
-                    "func withAuth(next http.Handler) http.Handler                       { return next }\n"
-                    "func withLimit(max int, next http.Handler, names []string) http.Handler { return next }\n"
-                    "func merge(a, b http.Handler) http.Handler                          { return a }\n"
-                    "\n"
-                    "func register(r *mux.Router, api *API, prefix string, method string, given http.Handler) {\n"
-                    "\tr.Path(\"/cart/v1/list\").Methods(http.MethodGet).HandlerFunc(list)\n"
-                    "\tr.Methods(\"POST\").Path(basePath + \"/create\").HandlerFunc(create)\n"
-                    "\tr.Path(basePath + \"/items/{id:[0-9]{3}}\").\n"
-                    "\t\tMethods(\"PUT\", http.MethodPatch).\n"
-                    "\t\tName(\"replace\").\n"
-                    "\t\tHandlerFunc(replace)\n"
-                    "\tr.Path(\"/cart/v1/remove\").HandlerFunc(api.remove).Methods(\"DELETE\")\n"
-                    "\tr.Path(\"/cart/v1/any\").HandlerFunc(item)\n"
-                    "\tr.PathPrefix(\"/files/\").HandlerFunc(files)\n"
-                    "\tr.HandleFunc(\"/cart/v1/search\", search).Methods(\"get\")\n"
-                    "\tr.HandleFunc(\"/cart/v1/ready\", api.onReady).Methods(\"GET\")\n"
-                    "\tr.HandleFunc(\"/cart/v1/twice\", api.twice).Methods(\"GET\")\n"
-                    "\tr.HandleFunc(\"/cart/v1/done\", other.onDone).Methods(\"GET\")\n"
-                    "\tr.HandleFunc(basePath+\"/recent\", withAuth(search))\n"
-                    "\tr.Path(\"/cart/v1/checkout\").Methods(\"POST\").Handler(withAuth(newCheckout(1)))\n"
-                    "\tr.Path(\"/cart/v1/limited\").Methods(\"GET\").Handler(withLimit(5, withAuth(http.HandlerFunc(list)), []string{\"a,b\"}))\n"
-                    "\tr.Path(\"/cart/v1/limit2\").Methods(\"GET\").Handler(withLimit(5, health, []string{\"(a\", \"b\"}))\n"
-                    "\n"
-                    "\tsub := r.PathPrefix(\"/admin\").Subrouter()\n"
-                    "\tsub.Path(\"/health\").Methods(\"GET\").HandlerFunc(health)\n"
-                    "\tgets := sub.Methods(http.MethodGet).Subrouter()\n"
-                    "\tgets.HandleFunc(\"/stats\", health)\n"
-                    "\tsub.HandleFunc(\"\", list).Methods(\"GET\")\n"
-                    "\tr.HandleFunc(\"\", hidden).Methods(\"GET\")\n"
-                    "\n"
-                    "\tlocal := newCheckout(2)\n"
-                    "\tr.Path(\"/none/local\").Methods(\"GET\").Handler(local)\n"
-                    "\tr.Path(\"/cart/v1/field\").Methods(\"GET\").Handler(api.health)\n"
-                    "\tr.Path(\"/none/param\").Methods(\"GET\").Handler(given)\n"
-                    "\tr.Path(\"/none/wrapped\").Methods(\"GET\").Handler(withLimit(5, local, nil))\n"
-                    "\tr.Path(\"/none/two\").Methods(\"GET\").Handler(merge(list, create))\n"
-                    "\n"
-                    "\tr.Path(prefix + \"/dropped/path\").Methods(\"GET\").HandlerFunc(hidden)\n"
-                    "\tr.Path(\"/dropped/method\").Methods(method).HandlerFunc(hidden)\n"
-                    "\tr.Methods(\"GET\").HandlerFunc(hidden)\n"
-                    "\tr.PathPrefix(prefix).Subrouter().Path(\"/dropped/sub\").HandlerFunc(hidden)\n"
-                    "}\n"
-                    "\n"
-                    "func shadow(r *mux.Router, basePath string) {\n"
-                    "\tr.Path(basePath + \"/dropped/shadow\").Methods(\"GET\").HandlerFunc(hidden)\n"
-                    "}\n");
+    write_temp_file(
+        tmp, "routes.go",
+        "package cart\n"
+        "\n"
+        "import (\n"
+        "\t\"net/http\"\n"
+        "\n"
+        "\t\"github.com/gorilla/mux\"\n"
+        ")\n"
+        "\n"
+        "const basePath = \"/cart/v1\"\n"
+        "\n"
+        "type API struct {\n"
+        "\thealth  http.HandlerFunc\n"
+        "\tonReady http.HandlerFunc\n"
+        "\ttwice   http.HandlerFunc\n"
+        "\tonDone  chan int\n"
+        "}\n"
+        "\n"
+        "type Admin struct{ twice http.HandlerFunc }\n"
+        "\n"
+        "func (a *API) remove(w http.ResponseWriter, r *http.Request) {}\n"
+        "\n"
+        "func list(w http.ResponseWriter, r *http.Request)    {}\n"
+        "func create(w http.ResponseWriter, r *http.Request)  {}\n"
+        "func replace(w http.ResponseWriter, r *http.Request) {}\n"
+        "func item(w http.ResponseWriter, r *http.Request)    {}\n"
+        "func search(w http.ResponseWriter, r *http.Request)  {}\n"
+        "func files(w http.ResponseWriter, r *http.Request)   {}\n"
+        "func health(w http.ResponseWriter, r *http.Request)  {}\n"
+        "func hidden(w http.ResponseWriter, r *http.Request)  {}\n"
+        "\n"
+        "func newCheckout(d int) http.Handler { return nil }\n"
+        "\n"
+        "func withAuth(next http.Handler) http.Handler                       { return next }\n"
+        "func withLimit(max int, next http.Handler, names []string) http.Handler { return next }\n"
+        "func merge(a, b http.Handler) http.Handler                          { return a }\n"
+        "\n"
+        "func register(r *mux.Router, api *API, prefix string, method string, given http.Handler) "
+        "{\n"
+        "\tr.Path(\"/cart/v1/list\").Methods(http.MethodGet).HandlerFunc(list)\n"
+        "\tr.Methods(\"POST\").Path(basePath + \"/create\").HandlerFunc(create)\n"
+        "\tr.Path(basePath + \"/items/{id:[0-9]{3}}\").\n"
+        "\t\tMethods(\"PUT\", http.MethodPatch).\n"
+        "\t\tName(\"replace\").\n"
+        "\t\tHandlerFunc(replace)\n"
+        "\tr.Path(\"/cart/v1/remove\").HandlerFunc(api.remove).Methods(\"DELETE\")\n"
+        "\tr.Path(\"/cart/v1/any\").HandlerFunc(item)\n"
+        "\tr.PathPrefix(\"/files/\").HandlerFunc(files)\n"
+        "\tr.HandleFunc(\"/cart/v1/search\", search).Methods(\"get\")\n"
+        "\tr.HandleFunc(\"/cart/v1/ready\", api.onReady).Methods(\"GET\")\n"
+        "\tr.HandleFunc(\"/cart/v1/twice\", api.twice).Methods(\"GET\")\n"
+        "\tr.HandleFunc(\"/cart/v1/done\", other.onDone).Methods(\"GET\")\n"
+        "\tr.HandleFunc(basePath+\"/recent\", withAuth(search))\n"
+        "\tr.Path(\"/cart/v1/checkout\").Methods(\"POST\").Handler(withAuth(newCheckout(1)))\n"
+        "\tr.Path(\"/cart/v1/limited\").Methods(\"GET\").Handler(withLimit(5, "
+        "withAuth(http.HandlerFunc(list)), []string{\"a,b\"}))\n"
+        "\tr.Path(\"/cart/v1/limit2\").Methods(\"GET\").Handler(withLimit(5, health, "
+        "[]string{\"(a\", \"b\"}))\n"
+        "\n"
+        "\tsub := r.PathPrefix(\"/admin\").Subrouter()\n"
+        "\tsub.Path(\"/health\").Methods(\"GET\").HandlerFunc(health)\n"
+        "\tgets := sub.Methods(http.MethodGet).Subrouter()\n"
+        "\tgets.HandleFunc(\"/stats\", health)\n"
+        "\tsub.HandleFunc(\"\", list).Methods(\"GET\")\n"
+        "\tr.HandleFunc(\"\", hidden).Methods(\"GET\")\n"
+        "\n"
+        "\tlocal := newCheckout(2)\n"
+        "\tr.Path(\"/none/local\").Methods(\"GET\").Handler(local)\n"
+        "\tr.Path(\"/cart/v1/field\").Methods(\"GET\").Handler(api.health)\n"
+        "\tr.Path(\"/none/param\").Methods(\"GET\").Handler(given)\n"
+        "\tr.Path(\"/none/wrapped\").Methods(\"GET\").Handler(withLimit(5, local, nil))\n"
+        "\tr.Path(\"/none/two\").Methods(\"GET\").Handler(merge(list, create))\n"
+        "\n"
+        "\tr.Path(prefix + \"/dropped/path\").Methods(\"GET\").HandlerFunc(hidden)\n"
+        "\tr.Path(\"/dropped/method\").Methods(method).HandlerFunc(hidden)\n"
+        "\tr.Methods(\"GET\").HandlerFunc(hidden)\n"
+        "\tr.PathPrefix(prefix).Subrouter().Path(\"/dropped/sub\").HandlerFunc(hidden)\n"
+        "}\n"
+        "\n"
+        "func shadow(r *mux.Router, basePath string) {\n"
+        "\tr.Path(basePath + \"/dropped/shadow\").Methods(\"GET\").HandlerFunc(hidden)\n"
+        "}\n");
     write_temp_file(tmp, "tree/tree.go",
                     "package tree\n"
                     "\n"
@@ -59977,8 +59998,8 @@ static int py_reach_route_target(bool parallel, const char *caller, const char *
     static char names[PY_FILLERS][32];
     static char bodies[PY_FILLERS][48];
     const char *files[PY_FILES + PY_FILLERS] = {
-        "pkg/__init__.py",   "pkg/utils.py",   "pkg/sub/__init__.py", "pkg/sub/thing.py",
-        "other/__init__.py", "other/ops.py",   "other/thing.py",      "user.py"};
+        "pkg/__init__.py",   "pkg/utils.py", "pkg/sub/__init__.py", "pkg/sub/thing.py",
+        "other/__init__.py", "other/ops.py", "other/thing.py",      "user.py"};
     const char *contents[PY_FILES + PY_FILLERS] = {
         "from pkg.utils import ConnectionRouter\n\nrouter = ConnectionRouter()\n",
         "class ConnectionRouter:\n    def allow_migrate(self, db):\n        return True\n",
@@ -60164,8 +60185,9 @@ static int py_fixture_call_target(bool parallel, const char **files, const char 
  * candidates are the class pkg.canvas.group and the method chunks.group;
  * the method is dropped from them and the class wins on both routes
  * (celery: 119 `group(...)` calls bound chunks.group). */
-static const char PY_GROUP_INIT[] = "import importlib\n\n\ndef __getattr__(name):\n"
-                                    "    return getattr(importlib.import_module(\"pkg.canvas\"), name)\n";
+static const char PY_GROUP_INIT[] =
+    "import importlib\n\n\ndef __getattr__(name):\n"
+    "    return getattr(importlib.import_module(\"pkg.canvas\"), name)\n";
 static const char PY_GROUP_CANVAS[] =
     "class group:\n    def __init__(self, *tasks):\n        self.tasks = tasks\n\n\n"
     "class chunks:\n    def group(self):\n        return 1\n";
@@ -60223,8 +60245,9 @@ TEST(pipeline_python_class_body_call_keeps_sibling_method) {
  * runtime binding. */
 static const char PY_ENGINE_FAST[] = "class Engine:\n    def start(self):\n        return 1\n";
 static const char PY_ENGINE_SLOW[] = "class Engine:\n    def start(self):\n        return 2\n";
-static const char PY_ENGINE_USER[] = "from fast.impl import Engine\nfrom slow.impl import Engine\n\n\n"
-                                     "def go():\n    return Engine.start(Engine())\n";
+static const char PY_ENGINE_USER[] =
+    "from fast.impl import Engine\nfrom slow.impl import Engine\n\n\n"
+    "def go():\n    return Engine.start(Engine())\n";
 static const char *const PY_REBIND_FILES[] = {"fast/__init__.py", "fast/impl.py",
                                               "slow/__init__.py", "slow/impl.py", "user.py"};
 static const char *const PY_REBIND_CONTENTS[] = {"", PY_ENGINE_FAST, "", PY_ENGINE_SLOW,

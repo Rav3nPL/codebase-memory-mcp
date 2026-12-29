@@ -807,9 +807,8 @@ bool cbm_perl_is_builtin(const char *name) {
 
 /* Solidity global built-ins. MUST stay sorted ASCII-ascending for bsearch. */
 static const char *const SOLIDITY_BUILTINS[] = {
-    "addmod",  "assert",    "blobhash", "blockhash", "ecrecover",    "gasleft", "keccak256",
-    "mulmod",  "payable",   "require",  "revert",    "ripemd160",    "selfdestruct", "sha256",
-    "type",
+    "addmod",  "assert",  "blobhash", "blockhash", "ecrecover",    "gasleft", "keccak256", "mulmod",
+    "payable", "require", "revert",   "ripemd160", "selfdestruct", "sha256",  "type",
 };
 
 static bool solidity_is_builtin(const char *name) {
@@ -3630,10 +3629,9 @@ static cbm_resolution_t resolve_same_module(const cbm_registry_t *r, const char 
          * different scope unless prefixed with `self::` or `Self::`; skip the
          * bare-suffix fallback so it falls through to qualified_suffix. */
         const char *colons = callee_name ? strstr(callee_name, "::") : NULL;
-        bool qualified_scope =
-            colons && colons < suffix &&
-            strncmp(callee_name, "self::", sizeof("self::") - SKIP_ONE) != 0 &&
-            strncmp(callee_name, "Self::", sizeof("Self::") - SKIP_ONE) != 0;
+        bool qualified_scope = colons && colons < suffix &&
+                               strncmp(callee_name, "self::", sizeof("self::") - SKIP_ONE) != 0 &&
+                               strncmp(callee_name, "Self::", sizeof("Self::") - SKIP_ONE) != 0;
         if (!qualified_scope)
             stored_key = same_module_owned(r, module_qn, scope_len, suffix, index_scope, file_lang);
     }
@@ -3837,8 +3835,8 @@ static bool cs_type_keyword_root(const char *dotted) {
 
 static bool rust_primitive_type_root(const char *dotted) {
     static const char *const keywords[] = {
-        "bool", "char", "f32", "f64",  "i128", "i16", "i32",   "i64",   "i8",
-        "isize", "str", "u128", "u16", "u32",  "u64", "u8",    "usize",
+        "bool",  "char", "f32",  "f64", "i128", "i16", "i32", "i64",   "i8",
+        "isize", "str",  "u128", "u16", "u32",  "u64", "u8",  "usize",
     };
     const char *dot = strchr(dotted, '.');
     size_t len = dot ? (size_t)(dot - dotted) : strlen(dotted);
@@ -3915,12 +3913,12 @@ static bool receiver_chain_admits(const cbm_registry_t *r, const char *callee_na
     }
     bool lower_scope = c_family && root_end > root && (*root < 'A' || *root > 'Z') &&
                        root_end[0] == ':' && root_end[1] == ':';
-    bool rust_ext_scope =
-        lang == CBM_LANG_RUST && root_end > root && (*root < 'A' || *root > 'Z') &&
-        root_end[0] == ':' && root_end[1] == ':' &&
-        !((root_end - root == 4 && strncmp(root, "self", 4) == 0) ||
-          (root_end - root == 5 && strncmp(root, "super", 5) == 0) ||
-          (root_end - root == 5 && strncmp(root, "crate", 5) == 0));
+    bool rust_ext_scope = lang == CBM_LANG_RUST && root_end > root &&
+                          (*root < 'A' || *root > 'Z') && root_end[0] == ':' &&
+                          root_end[1] == ':' &&
+                          !((root_end - root == 4 && strncmp(root, "self", 4) == 0) ||
+                            (root_end - root == 5 && strncmp(root, "super", 5) == 0) ||
+                            (root_end - root == 5 && strncmp(root, "crate", 5) == 0));
     bool std_root = lower_scope && root_end - root == 3 && strncmp(root, "std", 3) == 0;
     const char *root_args = memchr(root, '<', (size_t)(root_end - root));
     const char *access = strchr(root_end, '.');
@@ -4799,7 +4797,9 @@ static cbm_resolution_t resolve_name_candidates(const cbm_registry_t *r, const q
             import_vals && import_count > 0 &&
             !is_import_reachable(arr->items[0], import_vals, import_count, file_lang);
         if (!receiver_chain_admits(r, callee_name, arr->items[0], lang, false, own_file_function) ||
-            ((gate == GATE_FULL || (unreachable_with_imports && lang != CBM_LANG_SCALA)) &&
+            ((gate == GATE_FULL ||
+              (unreachable_with_imports && lang != CBM_LANG_SCALA && lang != CBM_LANG_JAVA &&
+               lang != CBM_LANG_KOTLIN && lang != CBM_LANG_PHP)) &&
              value_receiver_blind(r, arr, callee_name, arr->items[0], module_qn, import_vals,
                                   import_count, lang))) {
             return empty_result();
@@ -7043,7 +7043,8 @@ static cbm_resolution_t cpp_ctor_ref_to_class(const cbm_registry_t *r, cbm_resol
     size_t owner_len = (size_t)(last - qn);
     size_t name_len = strlen(last + SKIP_ONE);
     char owner[CBM_SZ_1K];
-    if (owner_len <= name_len || owner_len >= sizeof(owner) || qn[owner_len - name_len - 1] != '.' ||
+    if (owner_len <= name_len || owner_len >= sizeof(owner) ||
+        qn[owner_len - name_len - 1] != '.' ||
         strncmp(last - name_len, last + SKIP_ONE, name_len) != 0) {
         return res;
     }

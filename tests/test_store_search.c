@@ -1135,7 +1135,7 @@ TEST(store_schema_counts_ties_in_name_order) {
         cbm_node_t o = {.project = "other", .label = "Alpha", .name = qn, .qualified_name = qn};
         ASSERT_TRUE(cbm_store_upsert_node(s, &o) > 0);
     }
-    static const char *const types[] = {"USAGE", "DEFINES", "CALLS",   "IMPORTS",
+    static const char *const types[] = {"USAGE", "DEFINES", "CALLS", "IMPORTS",
                                         "CALLS", "DEFINES", "USAGE", "DEFINES"};
     for (int i = 0; i < EDGE_COUNT; i++) {
         cbm_edge_t e = {
@@ -1563,7 +1563,8 @@ TEST(store_search_anchored_invalid_regex_keeps_error) {
     cbm_store_t *s = cbm_store_open_memory();
     ASSERT_NOT_NULL(s);
     cbm_store_upsert_project(s, "p", "/tmp/p");
-    cbm_node_t n = {.project = "p", .label = "Function", .name = "zabc", .qualified_name = "p.zabc"};
+    cbm_node_t n = {
+        .project = "p", .label = "Function", .name = "zabc", .qualified_name = "p.zabc"};
     ASSERT_TRUE(cbm_store_upsert_node(s, &n) > 0);
     cbm_search_params_t p = {
         .project = "p", .name_pattern = "^abc(", .min_degree = -1, .max_degree = -1};

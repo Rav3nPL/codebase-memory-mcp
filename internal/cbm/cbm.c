@@ -4391,6 +4391,122 @@ static TSTree *swift_retry_conditional_parse(CBMArena *a, TSParser *parser, TSTr
     return tree;
 }
 
+/* cbm fork: tree-sitter-sql treats AS $tag$...$tag$ as an opaque literal so
+ * arbitrary PL/pgSQL bodies parse without error. For BEGIN ... END; bodies that
+ * contain only SQL statements the grammar already understands, blanking the
+ * outer dollar-quote tags (and optional trailing ';' after END) preserves every
+ * byte offset and line number while letting _tsql_function_body_statement expose
+ * inner calls and identifier usages. Keep the retry only when error-free. */
+static bool sql_mask_dollar_body_node(CBMArena *a, TSNode fn, const char *source, int source_len,
+                                      char **masked_out) {
+    uint32_t n = ts_node_named_child_count(fn);
+    for (uint32_t i = 0; i < n; i++) {
+        TSNode child = ts_node_named_child(fn, i);
+        if (strcmp(ts_node_type(child), "function_body") != 0) {
+            continue;
+        }
+        uint32_t bn = ts_node_named_child_count(child);
+        for (uint32_t j = 0; j < bn; j++) {
+            TSNode bchild = ts_node_named_child(child, j);
+            if (strcmp(ts_node_type(bchild), "literal") != 0) {
+                continue;
+            }
+            uint32_t start = ts_node_start_byte(bchild);
+            uint32_t end = ts_node_end_byte(bchild);
+            if (end > (uint32_t)source_len || end - start < 4 || source[start] != '$') {
+                continue;
+            }
+            uint32_t p = start + 1;
+            while (p < end && (isalnum((unsigned char)source[p]) || source[p] == '_')) {
+                p++;
+            }
+            if (p >= end || source[p] != '$') {
+                continue;
+            }
+            uint32_t tag_len = p - start + 1;
+            if (end - start < 2 * tag_len ||
+                memcmp(source + start, source + end - tag_len, tag_len) != 0) {
+                continue;
+            }
+            if (!*masked_out) {
+                *masked_out = cbm_arena_alloc(a, (size_t)source_len + 1);
+                if (!*masked_out) {
+                    return false;
+                }
+                memcpy(*masked_out, source, (size_t)source_len);
+                (*masked_out)[source_len] = '\0';
+            }
+            memset(*masked_out + start, ' ', tag_len);
+            memset(*masked_out + end - tag_len, ' ', tag_len);
+            uint32_t q = end - tag_len;
+            while (q > start + tag_len && isspace((unsigned char)source[q - 1])) {
+                q--;
+            }
+            if (q > start + tag_len && source[q - 1] == ';') {
+                (*masked_out)[q - 1] = ' ';
+                q--;
+            }
+            while (q > start + tag_len && isspace((unsigned char)source[q - 1])) {
+                q--;
+            }
+            if (q >= start + tag_len + 3 && (source[q - 3] == 'e' || source[q - 3] == 'E') &&
+                (source[q - 2] == 'n' || source[q - 2] == 'N') &&
+                (source[q - 1] == 'd' || source[q - 1] == 'D') &&
+                (q == start + tag_len + 3 || !isalnum((unsigned char)source[q - 4]))) {
+                uint32_t r = q - 3;
+                while (r > start + tag_len && isspace((unsigned char)source[r - 1])) {
+                    r--;
+                }
+                if (r > start + tag_len && source[r - 1] == ';') {
+                    (*masked_out)[r - 1] = ' ';
+                }
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+static TSTree *sql_retry_dollar_body_parse(CBMArena *a, TSParser *parser, TSTree *tree,
+                                           CBMLanguage language, const char *source, int source_len,
+                                           TSParseOptions opts) {
+    if (!tree || language != CBM_LANG_SQL || !source || source_len <= 0 ||
+        !memchr(source, '$', (size_t)source_len) || ts_node_has_error(ts_tree_root_node(tree))) {
+        return tree;
+    }
+    TSNode root = ts_tree_root_node(tree);
+    char *masked = NULL;
+    uint32_t n = ts_node_named_child_count(root);
+    for (uint32_t i = 0; i < n; i++) {
+        TSNode child = ts_node_named_child(root, i);
+        const char *ct = ts_node_type(child);
+        if (strcmp(ct, "create_function") == 0) {
+            (void)sql_mask_dollar_body_node(a, child, source, source_len, &masked);
+        } else if (strcmp(ct, "statement") == 0) {
+            uint32_t sn = ts_node_named_child_count(child);
+            for (uint32_t j = 0; j < sn; j++) {
+                TSNode schild = ts_node_named_child(child, j);
+                if (strcmp(ts_node_type(schild), "create_function") == 0) {
+                    (void)sql_mask_dollar_body_node(a, schild, source, source_len, &masked);
+                }
+            }
+        }
+    }
+    if (!masked) {
+        return tree;
+    }
+    ts_parser_reset(parser);
+    TSTree *retry = cbm_parse_source(parser, masked, (uint32_t)source_len, opts);
+    if (retry && !ts_node_has_error(ts_tree_root_node(retry))) {
+        ts_tree_delete(tree);
+        return retry;
+    }
+    if (retry) {
+        ts_tree_delete(retry);
+    }
+    return tree;
+}
+
 /* Initial block for the per-file traversal scratch arena, chosen by measuring
  * arena_grow on a 14k-file TypeScript tree: it fires on one file in 12,000 at
  * both this size and at 1 MB, and on most files at 256 KB, where the two
@@ -5349,6 +5465,7 @@ static CBMFileResult *extract_file_ex_body(
         (void)ts_parser_set_included_ranges(parser, NULL, 0);
     }
     cbm_sql_kept_ranges_free(&sql_kept);
+    tree = sql_retry_dollar_body_parse(a, parser, tree, language, source, source_len, opts);
     uint64_t t1 = now_ns();
 #ifdef CBM_ENABLE_TEST_SEAMS
     t1 += tl_parse_wall_seam_offset_ns; /* the stall seam inflates every wall reading */

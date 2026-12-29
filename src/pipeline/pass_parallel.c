@@ -1693,7 +1693,7 @@ int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *file
     /* Per-worker skip lists (separate allocation; merged into the pipeline in the
      * sequential merge loop below). */
     pp_err_list_t *err_lists = calloc((size_t)worker_count, sizeof(pp_err_list_t));
-    int *file_line_counts = calloc((size_t)file_count, sizeof(int));
+    int *file_line_counts = cbm_calloc(CBM_MEM_CLASS_OTHER, (size_t)file_count * sizeof(int));
 
     /* ObjectScript macro table (NULL when no .inc include files present). */
     CBMMacroTable *pp_macro_table =
@@ -1788,15 +1788,11 @@ int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *file
     if (file_line_counts) {
         for (int i = 0; i < file_count; i++) {
             if (file_line_counts[i] > 0 && files[i].rel_path) {
-                char *file_qn =
-                    cbm_pipeline_fqn_compute(ctx->project_name, files[i].rel_path, "__file__");
-                if (file_qn) {
-                    cbm_gbuf_set_node_end_line(ctx->gbuf, file_qn, file_line_counts[i]);
-                    free(file_qn);
-                }
+                cbm_pipeline_set_file_end_line(ctx->gbuf, ctx->project_name, files[i].rel_path,
+                                               file_line_counts[i]);
             }
         }
-        free(file_line_counts);
+        cbm_free(CBM_MEM_CLASS_OTHER, file_line_counts);
     }
 
     /* Merge per-worker skip lists into the pipeline (SEQUENTIAL — no lock).
@@ -4492,9 +4488,8 @@ static void resolve_file_calls(resolve_ctx_t *rc, resolve_worker_state_t *ws, CB
              cbm_pipeline_python_module_has_no_method(&lsp_index, &result->resolved_calls, call,
                                                       &res, rc->registry)) ||
             /* MUST match pass_calls.c exactly. */
-            (lang == CBM_LANG_CPP &&
-             cbm_pipeline_cpp_std_receiver_has_no_method(&lsp_index, &result->resolved_calls, call,
-                                                         &res)) ||
+            (lang == CBM_LANG_CPP && cbm_pipeline_cpp_std_receiver_has_no_method(
+                                         &lsp_index, &result->resolved_calls, call, &res)) ||
             cbm_suppress_external_import_shadow(call->callee_name, res.strategy, &result->imports,
                                                 imp_keys, imp_count, cbm_pipeline_get_pkgmap(),
                                                 cbm_pipeline_get_nsmap()) ||

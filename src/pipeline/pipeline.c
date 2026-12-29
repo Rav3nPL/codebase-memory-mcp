@@ -5928,3 +5928,12 @@ cbm_pipeline_frozen_status_t cbm_pipeline_frozen_build(cbm_pipeline_frozen_t *ow
     owner->state = status == CBM_PIPELINE_FROZEN_OK ? FROZEN_CANDIDATE : FROZEN_FAILED;
     return status;
 }
+
+void cbm_pipeline_set_file_end_line(cbm_gbuf_t *gb, const char *project, const char *rel,
+                                    int end_line) {
+    char *file_qn = cbm_pipeline_fqn_compute(project, rel, "__file__");
+    if (file_qn) {
+        cbm_gbuf_set_node_end_line(gb, file_qn, end_line);
+        free(file_qn);
+    }
+}

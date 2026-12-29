@@ -282,25 +282,26 @@ TEST(clsp_class_template_out_of_line_method_resolves_its_members) {
 }
 
 TEST(clsp_scoped_nested_type_resolves_its_own_class) {
-    CBMFileResult *r = extract_cpp("\n"
-                                   "namespace m {\n"
-                                   "class Table {\n"
-                                   "public:\n"
-                                   "    class ExecInput {\n"
-                                   "    public:\n"
-                                   "        int GetCount() const { return 1; }\n"
-                                   "    };\n"
-                                   "};\n"
-                                   "class Scalar {\n"
-                                   "public:\n"
-                                   "    class ExecInput {\n"
-                                   "    public:\n"
-                                   "        int GetCount() const { return 2; }\n"
-                                   "    };\n"
-                                   "};\n"
-                                   "}\n"
-                                   "using namespace m;\n"
-                                   "int count_scalar_rows(Scalar::ExecInput &input) { return input.GetCount(); }\n");
+    CBMFileResult *r = extract_cpp(
+        "\n"
+        "namespace m {\n"
+        "class Table {\n"
+        "public:\n"
+        "    class ExecInput {\n"
+        "    public:\n"
+        "        int GetCount() const { return 1; }\n"
+        "    };\n"
+        "};\n"
+        "class Scalar {\n"
+        "public:\n"
+        "    class ExecInput {\n"
+        "    public:\n"
+        "        int GetCount() const { return 2; }\n"
+        "    };\n"
+        "};\n"
+        "}\n"
+        "using namespace m;\n"
+        "int count_scalar_rows(Scalar::ExecInput &input) { return input.GetCount(); }\n");
     ASSERT_NOT_NULL(r);
     ASSERT_GTE(find_resolved(r, "count_scalar_rows", "Scalar.ExecInput.GetCount"), 0);
     ASSERT_EQ(find_resolved(r, "count_scalar_rows", "Table.ExecInput.GetCount"), -1);
@@ -16875,15 +16876,14 @@ static int assert_cpp_family_preprocessed_collision_isolated(CBMLanguage languag
      * below, raw alpha.render and the macro-hidden expanded bravo.render both
      * land at numeric span 162:180, even though those offsets refer to
      * different source texts. */
-    static const char source[] =
-        "struct Alpha { int render(){return 1;} };\n"
-        "struct Bravo { int render(){return 2;} };\n"
-        "int occurrence_probe(){\n"
-        " Alpha alpha; Bravo bravo;\n"
-        " /*xxxxxxxxxxxxxxxxxxxxx*/ alpha . render ( );\n"
-        "#define HIDDEN_RENDER(x) x.render()\n"
-        " return HIDDEN_RENDER(bravo);\n"
-        "}\n";
+    static const char source[] = "struct Alpha { int render(){return 1;} };\n"
+                                 "struct Bravo { int render(){return 2;} };\n"
+                                 "int occurrence_probe(){\n"
+                                 " Alpha alpha; Bravo bravo;\n"
+                                 " /*xxxxxxxxxxxxxxxxxxxxx*/ alpha . render ( );\n"
+                                 "#define HIDDEN_RENDER(x) x.render()\n"
+                                 " return HIDDEN_RENDER(bravo);\n"
+                                 "}\n";
     const uint32_t collision_start = 162;
     const uint32_t collision_end = 180;
     ASSERT_EQ((uint32_t)(strstr(source, "alpha . render ( )") - source), collision_start);
@@ -16950,15 +16950,14 @@ TEST(clsp_c_preprocessed_coordinate_collision_isolated) {
     /* The raw fp call and macro-hidden expanded fp call both occupy 180:186
      * (comment payload sized against the preprocessed buffer's spacing), but
      * data flow resolves them to different targets. */
-    static const char source[] =
-        "static int alpha_target(void){return 1;}\n"
-        "static int bravo_target(void){return 2;}\n"
-        "int occurrence_probe(void){\n"
-        " int (*fp)(void) = alpha_target;\n"
-        " /*xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx*/ fp ( );\n"
-        "#define HIDDEN_FP_CALL() (fp = bravo_target, fp())\n"
-        " return HIDDEN_FP_CALL();\n"
-        "}\n";
+    static const char source[] = "static int alpha_target(void){return 1;}\n"
+                                 "static int bravo_target(void){return 2;}\n"
+                                 "int occurrence_probe(void){\n"
+                                 " int (*fp)(void) = alpha_target;\n"
+                                 " /*xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx*/ fp ( );\n"
+                                 "#define HIDDEN_FP_CALL() (fp = bravo_target, fp())\n"
+                                 " return HIDDEN_FP_CALL();\n"
+                                 "}\n";
     const uint32_t collision_start = 180;
     const uint32_t collision_end = 186;
     const char *raw_probe = strstr(source, "occurrence_probe");
@@ -17946,11 +17945,12 @@ TEST(clsp_cpp_nested_struct_bare_member_enclosing_ptr) {
 }
 
 TEST(clsp_cpp_named_cast_receiver) {
-    const char *src = "class LoopTimer { public: void run_due() {} };\n"
-                      "void on_static(void* self) { static_cast<LoopTimer*>(self)->run_due(); }\n"
-                      "void on_reint(void* self) { reinterpret_cast<LoopTimer*>(self)->run_due(); }\n"
-                      "void on_const(const LoopTimer* self) { const_cast<LoopTimer*>(self)->run_due(); }\n"
-                      "void on_dyn(void* self) { dynamic_cast<LoopTimer*>(self)->run_due(); }\n";
+    const char *src =
+        "class LoopTimer { public: void run_due() {} };\n"
+        "void on_static(void* self) { static_cast<LoopTimer*>(self)->run_due(); }\n"
+        "void on_reint(void* self) { reinterpret_cast<LoopTimer*>(self)->run_due(); }\n"
+        "void on_const(const LoopTimer* self) { const_cast<LoopTimer*>(self)->run_due(); }\n"
+        "void on_dyn(void* self) { dynamic_cast<LoopTimer*>(self)->run_due(); }\n";
     CBMLSPDef defs[] = {
         {.qualified_name = "timer_h.LoopTimer",
          .short_name = "LoopTimer",

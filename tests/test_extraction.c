@@ -360,15 +360,16 @@ TEST(extract_cpp_inc_linkage_and_callback) {
 }
 
 TEST(extract_cpp_namespace_alias_call_is_named_by_its_target) {
-    CBMFileResult *r = extract("namespace outer { namespace inner { int deep(int x); } }\n"
-                               "namespace al = outer::inner;\n"
-                               "namespace chained = al;\n"
-                               "int aliased() { return al::deep(1); }\n"
-                               "int through_chain() { return chained::deep(2); }\n"
-                               "int scoped() { namespace local = outer; return local::inner::deep(3); }\n"
-                               "int after_scope() { return local::inner::deep(4); }\n"
-                               "int other() { return elsewhere::deep(5); }\n",
-                               CBM_LANG_CPP, "proj", "src/alias.cpp");
+    CBMFileResult *r =
+        extract("namespace outer { namespace inner { int deep(int x); } }\n"
+                "namespace al = outer::inner;\n"
+                "namespace chained = al;\n"
+                "int aliased() { return al::deep(1); }\n"
+                "int through_chain() { return chained::deep(2); }\n"
+                "int scoped() { namespace local = outer; return local::inner::deep(3); }\n"
+                "int after_scope() { return local::inner::deep(4); }\n"
+                "int other() { return elsewhere::deep(5); }\n",
+                CBM_LANG_CPP, "proj", "src/alias.cpp");
     ASSERT_NOT_NULL(r);
     ASSERT_EQ(count_calls_named(r, "outer::inner::deep"), 3);
     ASSERT_EQ(count_calls_named(r, "local::inner::deep"), 1);
@@ -762,14 +763,14 @@ TEST(extract_cfml_template_imports) {
                                "</cfif>\n"
                                "<cfsetting template='unrelated.cfm'>\n"
                                "<cfmodule name='tags.only'>\n"
-        "<cfinclude template=missing.cfm />\n"
-        "<cfinclude template='o''brien.cfm' />\n"
-        "<cfinclude template=\"a\"\"b.cfm\" />\n",
+                               "<cfinclude template=missing.cfm />\n"
+                               "<cfinclude template='o''brien.cfm' />\n"
+                               "<cfinclude template=\"a\"\"b.cfm\" />\n",
                                CBM_LANG_CFML, "app", "index.cfm");
     ASSERT_NOT_NULL(r);
     ASSERT_EQ(r->imports.count, 6);
-    const char *const paths[] = {"local.cfm", "/views/panel.cfm", "partials/#var#.cfm",
-                                 "missing.cfm", "o'brien.cfm", "a\"b.cfm"};
+    const char *const paths[] = {"local.cfm",   "/views/panel.cfm", "partials/#var#.cfm",
+                                 "missing.cfm", "o'brien.cfm",      "a\"b.cfm"};
     for (int i = 0; i < r->imports.count; i++) {
         const CBMImport *imp = &r->imports.items[i];
         ASSERT_STR_EQ(imp->module_path, paths[i]);
@@ -1108,11 +1109,11 @@ TEST(java_qualified_type_list_bases) {
     static const char *const gen[] = {"a.b.Box", "I1", NULL};
     static const char *const cls[] = {"d1.Top1", "i1.I1", "java.io.Closeable", NULL};
     ASSERT_TRUE(java_bases_are("interface I2 extends i1.I1 { }", "I2", one));
-    ASSERT_TRUE(java_bases_are("interface I7 extends i1.I1, java.lang.Comparable<String> { }", "I7",
-                               two));
+    ASSERT_TRUE(
+        java_bases_are("interface I7 extends i1.I1, java.lang.Comparable<String> { }", "I7", two));
     ASSERT_TRUE(java_bases_are("interface I8 extends a.b.Box<String>, I1 { }", "I8", gen));
-    ASSERT_TRUE(java_bases_are("class C extends d1.Top1 implements i1.I1, java.io.Closeable { }", "C",
-                               cls));
+    ASSERT_TRUE(java_bases_are("class C extends d1.Top1 implements i1.I1, java.io.Closeable { }",
+                               "C", cls));
     PASS();
 }
 
@@ -1122,26 +1123,25 @@ TEST(java_qualified_type_list_bases) {
  * ext(rt.Foo) rt.Bar, id(T) T, Box<T>.get() T, make() rt.Foo); inferred() and
  * inferredMethod() compile to the inferred rt.Foo / rt.Bar, which the
  * extractor does not infer: no declared type, nothing recorded. */
-static const char KT_RETURN_SHAPES[] =
-    "package rt\n\nclass Foo\nclass Bar\n\n"
-    "fun plain(): Foo = Foo()\n"
-    "fun nullable(): Foo? = null\n"
-    "fun generic(): List<Foo> = listOf(Foo())\n"
-    "fun qualified(): rt.Foo = Foo()\n"
-    "fun fnType(): (Int) -> Foo = { Foo() }\n"
-    "fun Foo.ext(): Bar = Bar()\n"
-    "fun inferred() = Foo()\n"
-    "fun block(): Foo {\n    return Foo()\n}\n"
-    "fun <T> id(x: T): T = x\n\n"
-    "class Box<out T : Any>(private val v: T) {\n"
-    "    fun get(): T = v\n"
-    "    fun make(): Foo = Foo()\n"
-    "    fun inferredMethod() = Bar()\n"
-    "}\n\n"
-    "class Cfg(val n: Int) {\n"
-    "    constructor(s: String) : this(s.length)\n"
-    "    fun copy(): Cfg = Cfg(n)\n"
-    "}\n";
+static const char KT_RETURN_SHAPES[] = "package rt\n\nclass Foo\nclass Bar\n\n"
+                                       "fun plain(): Foo = Foo()\n"
+                                       "fun nullable(): Foo? = null\n"
+                                       "fun generic(): List<Foo> = listOf(Foo())\n"
+                                       "fun qualified(): rt.Foo = Foo()\n"
+                                       "fun fnType(): (Int) -> Foo = { Foo() }\n"
+                                       "fun Foo.ext(): Bar = Bar()\n"
+                                       "fun inferred() = Foo()\n"
+                                       "fun block(): Foo {\n    return Foo()\n}\n"
+                                       "fun <T> id(x: T): T = x\n\n"
+                                       "class Box<out T : Any>(private val v: T) {\n"
+                                       "    fun get(): T = v\n"
+                                       "    fun make(): Foo = Foo()\n"
+                                       "    fun inferredMethod() = Bar()\n"
+                                       "}\n\n"
+                                       "class Cfg(val n: Int) {\n"
+                                       "    constructor(s: String) : this(s.length)\n"
+                                       "    fun copy(): Cfg = Cfg(n)\n"
+                                       "}\n";
 
 /* The definition named `name` with label `label`, or NULL. */
 static const CBMDefinition *kt_def_labelled(const CBMFileResult *r, const char *name,
@@ -1194,7 +1194,8 @@ static int kt_type_params_are(const CBMFileResult *r, const char *name, const ch
     if (got && want && strcmp(got, want) == 0) {
         return 1;
     }
-    printf("\n  %s: type_params %s (want %s)\n", name, got ? got : "(none)", want ? want : "(none)");
+    printf("\n  %s: type_params %s (want %s)\n", name, got ? got : "(none)",
+           want ? want : "(none)");
     return 0;
 }
 
@@ -1263,15 +1264,14 @@ TEST(kotlin_parameter_types) {
  * stored entry per parameter, and the marks name the defaulted ('d') and the
  * vararg ('v') positions (NULL when every one is plain). A method and a
  * top-level function, which the extractor reads on two paths. */
-static const char KT_PARAM_MARKS[] =
-    "package rt\n\n"
-    "class Marks {\n"
-    "    fun plain(x: Int, s: String) {}\n"
-    "    fun defaulted(x: Int, y: Int = 0) {}\n"
-    "    fun spread(vararg xs: Int) {}\n"
-    "    fun annotated(@Suppress(\"x\") x: Int, y: Int) {}\n"
-    "}\n\n"
-    "fun topDefault(a: String, b: Boolean = false) {}\n";
+static const char KT_PARAM_MARKS[] = "package rt\n\n"
+                                     "class Marks {\n"
+                                     "    fun plain(x: Int, s: String) {}\n"
+                                     "    fun defaulted(x: Int, y: Int = 0) {}\n"
+                                     "    fun spread(vararg xs: Int) {}\n"
+                                     "    fun annotated(@Suppress(\"x\") x: Int, y: Int) {}\n"
+                                     "}\n\n"
+                                     "fun topDefault(a: String, b: Boolean = false) {}\n";
 
 static int kt_expect_params(const CBMFileResult *r, const char *name, int count,
                             const char *const *types, const char *marks) {
@@ -1280,8 +1280,7 @@ static int kt_expect_params(const CBMFileResult *r, const char *name, int count,
     for (int i = 0; ok && i < count; i++) {
         ok = d->signature_param_types[i] && strcmp(d->signature_param_types[i], types[i]) == 0;
     }
-    ok = ok && (marks ? d->signature_param_marks &&
-                            strcmp(d->signature_param_marks, marks) == 0
+    ok = ok && (marks ? d->signature_param_marks && strcmp(d->signature_param_marks, marks) == 0
                       : d->signature_param_marks == NULL);
     if (!ok) {
         printf("\n  %s: %d entries:", name, d ? d->signature_param_count : -1);
@@ -1315,24 +1314,23 @@ TEST(kotlin_parameter_marks) {
  * `suspend`, an annotation), sets CBMDefinition.is_override; the members it
  * overrides, a member without it, a property declared `override` and a
  * top-level function stay unflagged. */
-static const char KT_OVERRIDES[] =
-    "package rt\n\n"
-    "interface Shape {\n    fun area(): Int\n}\n\n"
-    "abstract class Base : Shape {\n"
-    "    open fun draw() {}\n"
-    "    open suspend fun load() {}\n"
-    "    open fun tag(): Int = 0\n"
-    "    open val label: String = \"b\"\n"
-    "}\n\n"
-    "class Square : Base() {\n"
-    "    override fun area(): Int = 4\n"
-    "    final override fun draw() {}\n"
-    "    override suspend fun load() {}\n"
-    "    @Suppress(\"x\") override fun tag(): Int = 1\n"
-    "    override val label: String = \"s\"\n"
-    "    fun plain() {}\n"
-    "}\n\n"
-    "fun topLevel() {}\n";
+static const char KT_OVERRIDES[] = "package rt\n\n"
+                                   "interface Shape {\n    fun area(): Int\n}\n\n"
+                                   "abstract class Base : Shape {\n"
+                                   "    open fun draw() {}\n"
+                                   "    open suspend fun load() {}\n"
+                                   "    open fun tag(): Int = 0\n"
+                                   "    open val label: String = \"b\"\n"
+                                   "}\n\n"
+                                   "class Square : Base() {\n"
+                                   "    override fun area(): Int = 4\n"
+                                   "    final override fun draw() {}\n"
+                                   "    override suspend fun load() {}\n"
+                                   "    @Suppress(\"x\") override fun tag(): Int = 1\n"
+                                   "    override val label: String = \"s\"\n"
+                                   "    fun plain() {}\n"
+                                   "}\n\n"
+                                   "fun topLevel() {}\n";
 
 /* The definition whose qualified name ends in `.tail` (`Square.area`). */
 static const CBMDefinition *kt_def_tail(const CBMFileResult *r, const char *tail) {
@@ -1387,11 +1385,10 @@ TEST(kotlin_override_modifier) {
  * implements rt.Outer$Inner, rt.Iface<java.lang.String>`. A supertype keeps
  * every segment as written, its type arguments stripped (the first segment
  * alone was `a` / `Outer`). */
-static const char KT_SUPER_SHAPES[] =
-    "package rt\n\n"
-    "class Outer {\n    interface Inner\n}\n\n"
-    "interface Iface<T>\n\n"
-    "class Sub : a.b.Base(), Outer.Inner, Iface<String>\n";
+static const char KT_SUPER_SHAPES[] = "package rt\n\n"
+                                      "class Outer {\n    interface Inner\n}\n\n"
+                                      "interface Iface<T>\n\n"
+                                      "class Sub : a.b.Base(), Outer.Inner, Iface<String>\n";
 
 TEST(kotlin_qualified_supertypes) {
     CBMFileResult *r = extract(KT_SUPER_SHAPES, CBM_LANG_KOTLIN, "t", "rt/Supers.kt");
@@ -3510,8 +3507,8 @@ static const char *exported_flags(CBMFileResult *r, const char *const *pairs, ch
                 break;
             }
         }
-        used += (size_t)snprintf(buf + used, cap - used, "%s%s=%s", used ? " " : "",
-                                 pairs[p + 1], flag);
+        used += (size_t)snprintf(buf + used, cap - used, "%s%s=%s", used ? " " : "", pairs[p + 1],
+                                 flag);
         if (used >= cap) {
             break;
         }
@@ -3545,10 +3542,10 @@ TEST(jvm_csharp_is_exported_from_access_keywords) {
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     static const char *const java_pairs[] = {
-        "Class",  "Account", "Field",  "balance", "Field",  "limit",   "Field",  "count",
-        "Field",  "Secret",  "Method", "deposit", "Method", "audit",   "Method", "touch",
-        "Method", "Reset",   "Class",  "Builder", "Class",  "Cache",   "Interface",
-        "Store",  "Method",  "save",   NULL};
+        "Class",  "Account",   "Field",  "balance", "Field",   "limit",   "Field",
+        "count",  "Field",     "Secret", "Method",  "deposit", "Method",  "audit",
+        "Method", "touch",     "Method", "Reset",   "Class",   "Builder", "Class",
+        "Cache",  "Interface", "Store",  "Method",  "save",    NULL};
     ASSERT_STR_EQ(exported_flags(r, java_pairs, buf, sizeof(buf)),
                   "Account=1 balance=1 limit=1 count=0 Secret=0 deposit=1 audit=1 touch=0 "
                   "Reset=0 Builder=1 Cache=0 Store=0 save=1");
@@ -3578,12 +3575,11 @@ TEST(jvm_csharp_is_exported_from_access_keywords) {
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     static const char *const cs_pairs[] = {
-        "Class",  "Basket",  "Field",  "Count",       "Field",  "_total",   "Field",
-        "Version", "Field",  "Owner",  "Field",       "Hidden", "Field",    "Name",
-        "Field",  "Secret",  "Method", "AddItem",     "Method", "Recalculate",
-        "Method", "Sync",    "Method", "Notify",      "Method", "Trace",    "Method",
-        "Implicit", "Method", "Dispose", "Interface", "IStore", "Method",   "Save",
-        "Class",  "Cache",   NULL};
+        "Class",  "Basket",  "Field",  "Count",       "Field",  "_total",  "Field",     "Version",
+        "Field",  "Owner",   "Field",  "Hidden",      "Field",  "Name",    "Field",     "Secret",
+        "Method", "AddItem", "Method", "Recalculate", "Method", "Sync",    "Method",    "Notify",
+        "Method", "Trace",   "Method", "Implicit",    "Method", "Dispose", "Interface", "IStore",
+        "Method", "Save",    "Class",  "Cache",       NULL};
     ASSERT_STR_EQ(exported_flags(r, cs_pairs, buf, sizeof(buf)),
                   "Basket=1 Count=1 _total=0 Version=0 Owner=1 Hidden=0 Name=1 Secret=0 "
                   "AddItem=1 Recalculate=0 Sync=0 Notify=1 Trace=0 Implicit=0 Dispose=1 "
@@ -3595,17 +3591,18 @@ TEST(jvm_csharp_is_exported_from_access_keywords) {
 /* Methods in an `impl` block publish their declared return type like a free
  * `fn` does; a method without `->` has none. */
 TEST(rust_impl_method_return_type) {
-    CBMFileResult *r = extract("struct Matcher;\n"
-                               "pub fn free() -> u8 { 0 }\n"
-                               "impl Matcher {\n"
-                               "    pub fn build(&self, p: &str) -> Result<Matcher, Error> { todo!() }\n"
-                               "    fn name(&self) -> &'static str { \"m\" }\n"
-                               "    fn reset(&mut self) {}\n"
-                               "}\n"
-                               "impl Clone for Matcher {\n"
-                               "    fn clone(&self) -> Self { Matcher }\n"
-                               "}\n",
-                               CBM_LANG_RUST, "t", "matcher.rs");
+    CBMFileResult *r =
+        extract("struct Matcher;\n"
+                "pub fn free() -> u8 { 0 }\n"
+                "impl Matcher {\n"
+                "    pub fn build(&self, p: &str) -> Result<Matcher, Error> { todo!() }\n"
+                "    fn name(&self) -> &'static str { \"m\" }\n"
+                "    fn reset(&mut self) {}\n"
+                "}\n"
+                "impl Clone for Matcher {\n"
+                "    fn clone(&self) -> Self { Matcher }\n"
+                "}\n",
+                CBM_LANG_RUST, "t", "matcher.rs");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     ASSERT_STR_EQ(def_return_type(r, "free"), "u8");
@@ -4496,19 +4493,19 @@ TEST(extract_elixir_guarded_def_head_guard_usages) {
  * of another name ends the group and two same-named functions in two modules
  * stay two nodes. */
 TEST(extract_elixir_clauses_fold_only_when_adjacent_in_one_module) {
-    CBMFileResult *r = extract("defmodule Roles do\n"                       /* 1 */
-                               "  def admin?(%{role: :admin}), do: true\n"  /* 2 */
-                               "  def admin?(%{}), do: false\n"             /* 3 */
-                               "\n"                                         /* 4 */
-                               "  def promote(user), do: user\n"            /* 5 */
-                               "\n"                                         /* 6 */
-                               "  def admin?(_other), do: false\n"          /* 7 */
-                               "end\n"                                      /* 8 */
-                               "\n"                                         /* 9 */
-                               "defmodule Guests do\n"                      /* 10 */
-                               "  def admin?(:root), do: true\n"            /* 11 */
-                               "  def admin?(_any), do: false\n"            /* 12 */
-                               "end\n",                                     /* 13 */
+    CBMFileResult *r = extract("defmodule Roles do\n"                      /* 1 */
+                               "  def admin?(%{role: :admin}), do: true\n" /* 2 */
+                               "  def admin?(%{}), do: false\n"            /* 3 */
+                               "\n"                                        /* 4 */
+                               "  def promote(user), do: user\n"           /* 5 */
+                               "\n"                                        /* 6 */
+                               "  def admin?(_other), do: false\n"         /* 7 */
+                               "end\n"                                     /* 8 */
+                               "\n"                                        /* 9 */
+                               "defmodule Guests do\n"                     /* 10 */
+                               "  def admin?(:root), do: true\n"           /* 11 */
+                               "  def admin?(_any), do: false\n"           /* 12 */
+                               "end\n",                                    /* 13 */
                                CBM_LANG_ELIXIR, "t", "roles.ex");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
@@ -4556,13 +4553,13 @@ TEST(extract_elixir_clauses_fold_only_when_adjacent_in_one_module) {
  * directly above Outer's own clause the two are adjacent in the extracted defs.
  * The fold is bounded to the module body as well, so they stay two nodes. */
 TEST(extract_elixir_nested_module_clauses_do_not_fold) {
-    CBMFileResult *r = extract("defmodule Outer do\n"          /* 1 */
-                               "  defmodule Inner do\n"        /* 2 */
-                               "    def run(a), do: a\n"       /* 3 */
-                               "  end\n"                       /* 4 */
-                               "\n"                            /* 5 */
-                               "  def run(b), do: b + 1\n"     /* 6 */
-                               "end\n",                        /* 7 */
+    CBMFileResult *r = extract("defmodule Outer do\n"      /* 1 */
+                               "  defmodule Inner do\n"    /* 2 */
+                               "    def run(a), do: a\n"   /* 3 */
+                               "  end\n"                   /* 4 */
+                               "\n"                        /* 5 */
+                               "  def run(b), do: b + 1\n" /* 6 */
+                               "end\n",                    /* 7 */
                                CBM_LANG_ELIXIR, "t", "nested.ex");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
@@ -4593,13 +4590,13 @@ TEST(extract_elixir_nested_module_clauses_do_not_fold) {
  * name is callable from outside if any clause exports it, and a wholly private
  * function stays unexported. */
 TEST(extract_elixir_folded_clause_is_exported_is_the_or) {
-    CBMFileResult *r = extract("defmodule Acc do\n"                                /* 1 */
-                               "  def build(l), do: build(l)\n"                    /* 2 */
-                               "  defp build([]), do: []\n"                        /* 3 */
-                               "\n"                                                /* 4 */
-                               "  defp trim(nil), do: nil\n"                       /* 5 */
-                               "  defp trim(s), do: s\n"                           /* 6 */
-                               "end\n",                                            /* 7 */
+    CBMFileResult *r = extract("defmodule Acc do\n"             /* 1 */
+                               "  def build(l), do: build(l)\n" /* 2 */
+                               "  defp build([]), do: []\n"     /* 3 */
+                               "\n"                             /* 4 */
+                               "  defp trim(nil), do: nil\n"    /* 5 */
+                               "  defp trim(s), do: s\n"        /* 6 */
+                               "end\n",                         /* 7 */
                                CBM_LANG_ELIXIR, "t", "acc.ex");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
@@ -4635,10 +4632,10 @@ TEST(extract_elixir_folded_clause_is_exported_is_the_or) {
      * right whenever the def comes last. Here the defp comes first and the def
      * second, so the surviving flag can only be true if the fold ORs rather
      * than assigns. */
-    CBMFileResult *o = extract("defmodule Ord do\n"           /* 1 */
-                               "  defp z(1), do: 1\n"         /* 2 */
-                               "  def z(2), do: 2\n"          /* 3 */
-                               "end\n",                       /* 4 */
+    CBMFileResult *o = extract("defmodule Ord do\n"   /* 1 */
+                               "  defp z(1), do: 1\n" /* 2 */
+                               "  def z(2), do: 2\n"  /* 3 */
+                               "end\n",               /* 4 */
                                CBM_LANG_ELIXIR, "t", "ord.ex");
     ASSERT_NOT_NULL(o);
     ASSERT_FALSE(o->has_error);
@@ -4680,12 +4677,12 @@ static const CBMDefinition *elixir_first_def(CBMFileResult *r, const char *name)
  * Recursion is a load-bearing signal: `recursive` is a queryable node property
  * and seeds the cycle detection in pass_complexity. */
 TEST(extract_elixir_guarded_clause_head_is_not_a_self_call) {
-    CBMFileResult *r = extract("defmodule Guarded do\n"                     /* 1 */
-                               "  def f(x) when is_integer(x), do: x\n"     /* 2 */
-                               "  def f(_x), do: 0\n"                       /* 3 */
-                               "\n"                                         /* 4 */
-                               "  def solo(x) when is_binary(x), do: x\n"   /* 5 */
-                               "end\n",                                     /* 6 */
+    CBMFileResult *r = extract("defmodule Guarded do\n"                   /* 1 */
+                               "  def f(x) when is_integer(x), do: x\n"   /* 2 */
+                               "  def f(_x), do: 0\n"                     /* 3 */
+                               "\n"                                       /* 4 */
+                               "  def solo(x) when is_binary(x), do: x\n" /* 5 */
+                               "end\n",                                   /* 6 */
                                CBM_LANG_ELIXIR, "t", "guard_call.ex");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
@@ -4761,15 +4758,15 @@ static int elixir_any_ref_count(CBMFileResult *r, const char *name) {
  * would hold at 1 == 1 on a build with the subtree skip removed but the calls
  * suppression left in place. */
 TEST(extract_elixir_declaration_head_mints_no_reference_of_any_kind) {
-    CBMFileResult *r = extract("defmodule Heads do\n"                              /* 1 */
-                               "  def guarded(x) when is_integer(x), do: x\n"      /* 2 */
-                               "  def guarded(_x), do: 0\n"                        /* 3 */
-                               "\n"                                                /* 4 */
-                               "  defp bare(x), do: x\n"                           /* 5 */
-                               "\n"                                                /* 6 */
-                               "  @spec spec_subject(integer) :: integer\n"        /* 7 */
-                               "  def spec_subject(n), do: n\n"                    /* 8 */
-                               "end\n",                                            /* 9 */
+    CBMFileResult *r = extract("defmodule Heads do\n"                         /* 1 */
+                               "  def guarded(x) when is_integer(x), do: x\n" /* 2 */
+                               "  def guarded(_x), do: 0\n"                   /* 3 */
+                               "\n"                                           /* 4 */
+                               "  defp bare(x), do: x\n"                      /* 5 */
+                               "\n"                                           /* 6 */
+                               "  @spec spec_subject(integer) :: integer\n"   /* 7 */
+                               "  def spec_subject(n), do: n\n"               /* 8 */
+                               "end\n",                                       /* 9 */
                                CBM_LANG_ELIXIR, "t", "heads.ex");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
@@ -4785,8 +4782,7 @@ TEST(extract_elixir_declaration_head_mints_no_reference_of_any_kind) {
      * and nothing has been relabelled into a usage, a read/write or a type
      * reference. */
     ASSERT_EQ(0, count_calls_named(r, "spec_subject"));
-    ASSERT_EQ(count_calls_named(r, "spec_subject"),
-              elixir_any_ref_count(r, "spec_subject"));
+    ASSERT_EQ(count_calls_named(r, "spec_subject"), elixir_any_ref_count(r, "spec_subject"));
 
     ASSERT_EQ(1, count_defs_named(r, "Function", "guarded"));
     const CBMDefinition *guarded = elixir_first_def(r, "guarded");
@@ -4804,10 +4800,10 @@ TEST(extract_elixir_declaration_head_mints_no_reference_of_any_kind) {
  * guarded second clause; exactly one call to `walk` is recorded (the body one,
  * not the two heads) and the folded node is recursive. */
 TEST(extract_elixir_real_recursion_survives_head_suppression) {
-    CBMFileResult *r = extract("defmodule Rec do\n"                                        /* 1 */
-                               "  def walk([]), do: []\n"                                  /* 2 */
+    CBMFileResult *r = extract("defmodule Rec do\n"                                          /* 1 */
+                               "  def walk([]), do: []\n"                                    /* 2 */
                                "  def walk([h | t]) when is_integer(h), do: [h | walk(t)]\n" /* 3 */
-                               "end\n",                                                    /* 4 */
+                               "end\n",                                                      /* 4 */
                                CBM_LANG_ELIXIR, "t", "rec.ex");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
@@ -4853,17 +4849,16 @@ TEST(extract_elixir_real_recursion_survives_head_suppression) {
 TEST(extract_elixir_typespec_attribute_is_not_code) {
     /* Names a typespec declares, plus the six attribute heads themselves.
      * Every one carries a reference on the pristine build. */
-    static const char *const declared[] = {"with_spec", "entry",  "secret",  "handle",
-                                           "spec",      "type",   "typep",   "opaque",
+    static const char *const declared[] = {"with_spec", "entry",         "secret", "handle",
+                                           "spec",      "type",          "typep",  "opaque",
                                            "callback",  "macrocallback", NULL};
     /* Accepted cost: these used to resolve onto the behaviour's implementors. */
     static const char *const behaviour_contract_names[] = {"handle_it", "expand_it", NULL};
     /* Pinned decision: type references are not indexed -- remote, bare-local
      * and builtin alike. */
-    static const char *const type_refs[] = {"MyApp.User.t", "String.t", "MyApp.Vault.key",
-                                            "Macro.t",      "t",        "key",
-                                            "term",         "integer",  "reference",
-                                            "atom",         NULL};
+    static const char *const type_refs[] = {
+        "MyApp.User.t", "String.t", "MyApp.Vault.key", "Macro.t", "t", "key",
+        "term",         "integer",  "reference",       "atom",    NULL};
     CBMFileResult *r = extract("defmodule Specced do\n"
                                "  @timeout Application.compile_env(:app, :timeout)\n"
                                "  @type entry :: String.t()\n"
@@ -4989,33 +4984,34 @@ TEST(elixir_channels_pubsub_and_handle_in) {
  * TYPES, so the generic complexity walk scored every Elixir function 0 and the
  * fingerprint was never computed at all — no similarity or duplicate detection. */
 TEST(elixir_complexity_and_fingerprint) {
-    CBMFileResult *r = extract("defmodule Cx do\n"
-                               "  def classify(x) do\n"
-                               "    case x do\n"
-                               "      0 -> :zero\n"
-                               "      n when n > 0 -> :pos\n"
-                               "      _ -> :neg\n"
-                               "    end\n"
-                               "  end\n"
-                               "  def plain(a), do: a\n"
-                               "  def summarize(orders, currency) do\n"
-                               "    totals = Enum.map(orders, fn order -> order.amount * order.rate end)\n"
-                               "    count = length(totals)\n"
-                               "    sum = Enum.reduce(totals, 0, fn value, acc -> acc + value end)\n"
-                               "    average = if count > 0, do: sum / count, else: 0\n"
-                               "    label = String.upcase(currency) <> \" total\"\n"
-                               "    %{label: label, sum: sum, count: count, average: average}\n"
-                               "  end\n"
-                               "  def tally(items, unit) do\n"
-                               "    values = Enum.map(items, fn item -> item.price * item.qty end)\n"
-                               "    n = length(values)\n"
-                               "    total = Enum.reduce(values, 0, fn v, a -> a + v end)\n"
-                               "    mean = if n > 0, do: total / n, else: 0\n"
-                               "    tag = String.upcase(unit) <> \" total\"\n"
-                               "    %{tag: tag, total: total, n: n, mean: mean}\n"
-                               "  end\n"
-                               "end\n",
-                               CBM_LANG_ELIXIR, "t", "cx.ex");
+    CBMFileResult *r =
+        extract("defmodule Cx do\n"
+                "  def classify(x) do\n"
+                "    case x do\n"
+                "      0 -> :zero\n"
+                "      n when n > 0 -> :pos\n"
+                "      _ -> :neg\n"
+                "    end\n"
+                "  end\n"
+                "  def plain(a), do: a\n"
+                "  def summarize(orders, currency) do\n"
+                "    totals = Enum.map(orders, fn order -> order.amount * order.rate end)\n"
+                "    count = length(totals)\n"
+                "    sum = Enum.reduce(totals, 0, fn value, acc -> acc + value end)\n"
+                "    average = if count > 0, do: sum / count, else: 0\n"
+                "    label = String.upcase(currency) <> \" total\"\n"
+                "    %{label: label, sum: sum, count: count, average: average}\n"
+                "  end\n"
+                "  def tally(items, unit) do\n"
+                "    values = Enum.map(items, fn item -> item.price * item.qty end)\n"
+                "    n = length(values)\n"
+                "    total = Enum.reduce(values, 0, fn v, a -> a + v end)\n"
+                "    mean = if n > 0, do: total / n, else: 0\n"
+                "    tag = String.upcase(unit) <> \" total\"\n"
+                "    %{tag: tag, total: total, n: n, mean: mean}\n"
+                "  end\n"
+                "end\n",
+                CBM_LANG_ELIXIR, "t", "cx.ex");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     CBMDefinition *cls = NULL;
@@ -9360,13 +9356,14 @@ TEST(cpp_macro_before_a_scoped_return_type_keeps_a_function) {
 }
 
 TEST(cpp_nested_and_namespaced_out_of_line_methods_belong_to_their_class) {
-    CBMFileResult *r = extract("int helper(int x) { return x; }\n"
-                               "namespace ns2 { template <class T> struct Box { void put(T x); }; }\n"
-                               "struct Outer { struct Inner { void q(); }; };\n"
-                               "template <class T> void ns2::Box<T>::put(T x) { helper(1); }\n"
-                               "void Outer::Inner::q() { helper(2); }\n"
-                               "namespace ns { struct S { void m(); }; void S::m() { helper(3); } }\n",
-                               CBM_LANG_CPP, "t", "m.hpp");
+    CBMFileResult *r =
+        extract("int helper(int x) { return x; }\n"
+                "namespace ns2 { template <class T> struct Box { void put(T x); }; }\n"
+                "struct Outer { struct Inner { void q(); }; };\n"
+                "template <class T> void ns2::Box<T>::put(T x) { helper(1); }\n"
+                "void Outer::Inner::q() { helper(2); }\n"
+                "namespace ns { struct S { void m(); }; void S::m() { helper(3); } }\n",
+                CBM_LANG_CPP, "t", "m.hpp");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     const struct {
@@ -10128,8 +10125,7 @@ static const CBMImport *rust_find_import(const CBMFileResult *r, const char *loc
     return NULL;
 }
 
-static int assert_rust_import(const CBMFileResult *r, const char *local,
-                              const char *module_path) {
+static int assert_rust_import(const CBMFileResult *r, const char *local, const char *module_path) {
     const CBMImport *imp = rust_find_import(r, local);
     ASSERT_NOT_NULL(imp);
     ASSERT_NOT_NULL(imp->module_path);
@@ -10138,15 +10134,14 @@ static int assert_rust_import(const CBMFileResult *r, const char *local,
 }
 
 TEST(rust_imports) {
-    CBMFileResult *r = extract(
-        "use std::collections::HashMap;\n"
-        "use std::io::{self, Write};\n"
-        "use serde::Serialize;\n"
-        "use crate::h::{Handler, Other as O};\n"
-        "use a::{b::{C, D}, E};\n"
-        "use crate::ops::*;\n"
-        "fn main() {}\n",
-        CBM_LANG_RUST, "t", "main.rs");
+    CBMFileResult *r = extract("use std::collections::HashMap;\n"
+                               "use std::io::{self, Write};\n"
+                               "use serde::Serialize;\n"
+                               "use crate::h::{Handler, Other as O};\n"
+                               "use a::{b::{C, D}, E};\n"
+                               "use crate::ops::*;\n"
+                               "fn main() {}\n",
+                               CBM_LANG_RUST, "t", "main.rs");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     ASSERT_EQ(r->imports.count, 10);
@@ -10524,15 +10519,16 @@ TEST(svelte_embedded_structure_both_blocks_issue1807) {
  * call of the component, as one in its <script> is. Names a block binds are no
  * calls, and the <style> body is not scanned. */
 TEST(svelte_markup_calls_are_extracted_issue3125) {
-    CBMFileResult *r = extract("<script lang=\"ts\">\n"
-                               "  import { exportRows, cond, items, each, onTap } from './export';\n"
-                               "</script>\n"
-                               "<button onclick={() => exportRows(rows)}>Export</button>\n"
-                               "<p>{tag(rows)}</p>\n"
-                               "{#if cond(x)}<b on:click={onTap}>a</b>{/if}\n"
-                               "{#each items(y) as it}<i class:a={each(it)}>{it}</i>{/each}\n"
-                               "<style>.a { color: red; }</style>\n",
-                               CBM_LANG_SVELTE, "t", "InMarkup.svelte");
+    CBMFileResult *r =
+        extract("<script lang=\"ts\">\n"
+                "  import { exportRows, cond, items, each, onTap } from './export';\n"
+                "</script>\n"
+                "<button onclick={() => exportRows(rows)}>Export</button>\n"
+                "<p>{tag(rows)}</p>\n"
+                "{#if cond(x)}<b on:click={onTap}>a</b>{/if}\n"
+                "{#each items(y) as it}<i class:a={each(it)}>{it}</i>{/each}\n"
+                "<style>.a { color: red; }</style>\n",
+                CBM_LANG_SVELTE, "t", "InMarkup.svelte");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     ASSERT_EQ(count_calls_named(r, "exportRows"), 1);
@@ -10567,7 +10563,7 @@ TEST(svelte_markup_block_bound_names_are_not_usages_issue3125) {
                                CBM_LANG_SVELTE, "t", "Bound.svelte");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
-    static const char *const bound[] = {"it",   "idx",   "left", "right", "value", "err",
+    static const char *const bound[] = {"it",   "idx",   "left", "right", "value",   "err",
                                         "cell", "total", "item", "alias", "right.go"};
     for (size_t i = 0; i < sizeof(bound) / sizeof(bound[0]); i++) {
         /* `it` outside any each stays a free name: asserted below */
@@ -11897,16 +11893,17 @@ static int has_call_exact(CBMFileResult *r, const char *callee) {
 }
 
 TEST(solidity_math_calls_not_dropped) {
-    CBMFileResult *r = extract("pragma solidity ^0.8.0;\n"
-                               "contract Foo {\n"
-                               "    function add(uint256 a, uint256 b) internal pure returns (uint256) { return a + b; }\n"
-                               "    function sub(uint256 a, uint256 b) internal pure returns (uint256) { return a - b; }\n"
-                               "    function bar(uint256 x, uint256 y) public pure returns (uint256) {\n"
-                               "        uint256 s = add(x, y);\n"
-                               "        return sub(s, y);\n"
-                               "    }\n"
-                               "}\n",
-                               CBM_LANG_SOLIDITY, "t", "Foo.sol");
+    CBMFileResult *r = extract(
+        "pragma solidity ^0.8.0;\n"
+        "contract Foo {\n"
+        "    function add(uint256 a, uint256 b) internal pure returns (uint256) { return a + b; }\n"
+        "    function sub(uint256 a, uint256 b) internal pure returns (uint256) { return a - b; }\n"
+        "    function bar(uint256 x, uint256 y) public pure returns (uint256) {\n"
+        "        uint256 s = add(x, y);\n"
+        "        return sub(s, y);\n"
+        "    }\n"
+        "}\n",
+        CBM_LANG_SOLIDITY, "t", "Foo.sol");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     ASSERT(has_call_exact(r, "add"));
@@ -12671,26 +12668,16 @@ TEST(extract_nextjs_rejects_nonroutes_issue759) {
     segment[CBM_SZ_256 - SKIP_ONE] = '\0';
     snprintf(long_file, sizeof(long_file), "app/%s/route.ts", segment);
     const char *files[] = {
-        "pages/api/route.ts",
-        "app/api/page.ts",
-        "app/api/route.test.ts",
-        "app/api/view/route.tsx",
-        "app/api/view/route.jsx",
-        "app/api/module/route.mjs",
-        "app/_private/route.ts",
-        "src/app/api/_lib/route.ts",
-        "app/@modal/route.ts",
-        "app/(.)photo/route.ts",
-        "app/(..)(..)photo/route.ts",
-        "app/api/[[...opt]]/route.ts",
-        "app/api/[broken/route.ts",
-        "app/api/broken]/route.ts",
-        "app/api/[]/route.ts",
-        "app/api/[...]/route.ts",
-        "app/api/a[id]/route.ts",
-        "app/()/route.ts",
-        "apps/web/app/api/route.ts",
-        long_file,
+        "pages/api/route.ts",         "app/api/page.ts",
+        "app/api/route.test.ts",      "app/api/view/route.tsx",
+        "app/api/view/route.jsx",     "app/api/module/route.mjs",
+        "app/_private/route.ts",      "src/app/api/_lib/route.ts",
+        "app/@modal/route.ts",        "app/(.)photo/route.ts",
+        "app/(..)(..)photo/route.ts", "app/api/[[...opt]]/route.ts",
+        "app/api/[broken/route.ts",   "app/api/broken]/route.ts",
+        "app/api/[]/route.ts",        "app/api/[...]/route.ts",
+        "app/api/a[id]/route.ts",     "app/()/route.ts",
+        "apps/web/app/api/route.ts",  long_file,
     };
     const struct {
         const char *file;
@@ -14975,22 +14962,23 @@ TEST(extract_rust_generic_impl_call_scope_matches_def) {
  * Every explicit generic-argument shape must retain the same callee spelling
  * as a plain call for both qualified and bare functions. */
 TEST(extract_rust_generic_call_callee_matches_plain_call) {
-    CBMFileResult *r = extract("struct Item;\n"
-                               "mod path { fn f<'a: 'a, T, const N: usize>(_x: &'a [T; N]) -> usize { N } }\n"
-                               "fn f<'a: 'a, T, const N: usize>(_x: &'a [T; N]) -> usize { N }\n"
-                               "fn caller<'a, const V: usize>(items: &'a [Item; V], pair: &'a [Item; 2]) {\n"
-                               "    path::f(items);\n"
-                               "    path::f::<Item, 2>(pair);\n"
-                               "    path::f::<'a, Item, 2>(pair);\n"
-                               "    path::f::<Item, V>(items);\n"
-                               "    path::f::<'a, Item, V>(items);\n"
-                               "    f(items);\n"
-                               "    f::<Item, 2>(pair);\n"
-                               "    f::<'a, Item, 2>(pair);\n"
-                               "    f::<Item, V>(items);\n"
-                               "    f::<'a, Item, V>(items);\n"
-                               "}\n",
-                               CBM_LANG_RUST, "t", "src/lib.rs");
+    CBMFileResult *r =
+        extract("struct Item;\n"
+                "mod path { fn f<'a: 'a, T, const N: usize>(_x: &'a [T; N]) -> usize { N } }\n"
+                "fn f<'a: 'a, T, const N: usize>(_x: &'a [T; N]) -> usize { N }\n"
+                "fn caller<'a, const V: usize>(items: &'a [Item; V], pair: &'a [Item; 2]) {\n"
+                "    path::f(items);\n"
+                "    path::f::<Item, 2>(pair);\n"
+                "    path::f::<'a, Item, 2>(pair);\n"
+                "    path::f::<Item, V>(items);\n"
+                "    path::f::<'a, Item, V>(items);\n"
+                "    f(items);\n"
+                "    f::<Item, 2>(pair);\n"
+                "    f::<'a, Item, 2>(pair);\n"
+                "    f::<Item, V>(items);\n"
+                "    f::<'a, Item, V>(items);\n"
+                "}\n",
+                CBM_LANG_RUST, "t", "src/lib.rs");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     ASSERT_EQ(count_calls_exact(r, "path::f"), 5);
@@ -15243,52 +15231,53 @@ TEST(extract_python_bare_call_flags_locally_bound_callee) {
  * handler that calls it. A shorthand member keeps the name of its producer
  * rather than the no-definition flag. */
 TEST(extract_tsx_bare_call_flags_locally_bound_callee) {
-    CBMFileResult *r = extract("import { useCallback, useState } from 'react';\n"
-                               "import { imported } from './lib';\n"
-                               "import { useStore } from './useStore';\n"
-                               "\n"
-                               "const moduleConst = wrap(() => 1);\n"
-                               "\n"
-                               "export function Panel(props: Props, onParam: () => void) {\n"
-                               "  const [open, setOpen] = useState(false);\n"
-                               "  const { removeItem } = useStore();\n"
-                               "  const submitForm = useCallback(async (v: string) => v, []);\n"
-                               "  const typedLocal = pick() as () => void;\n"
-                               "  const made = new Maker();\n"
-                               "  const aliasLocal = moduleLevel;\n"
-                               "  const memberAlias = props.onSave;\n"
-                               "  const boundAlias = props.onSave.bind(props) as unknown as () => void;\n"
-                               "  const pickedAlias = (props.flag ? moduleLevel : imported);\n"
-                               "  const plainArrow = () => 1;\n"
-                               "  const castArrow = ((x: number) => x) as Fn;\n"
-                               "  function nestedDecl() { return 2; }\n"
-                               "  const go = () => {\n"
-                               "    submitForm('x');\n"
-                               "    lateBound();\n"
-                               "    setOpen(!open);\n"
-                               "    onParam();\n"
-                               "    typedLocal();\n"
-                               "    made();\n"
-                               "    aliasLocal();\n"
-                               "    memberAlias();\n"
-                               "    boundAlias();\n"
-                               "    pickedAlias();\n"
-                               "    removeItem(1);\n"
-                               "    plainArrow();\n"
-                               "    castArrow(1);\n"
-                               "    nestedDecl();\n"
-                               "    moduleLevel();\n"
-                               "    moduleConst();\n"
-                               "    imported();\n"
-                               "  };\n"
-                               "  const lateBound = useCallback(() => 0, []);\n"
-                               "  return <button onClick={go} />;\n"
-                               "}\n"
-                               "\n"
-                               "export function sibling() {\n"
-                               "  return unboundHere();\n"
-                               "}\n",
-                               CBM_LANG_TSX, "t", "Panel.tsx");
+    CBMFileResult *r =
+        extract("import { useCallback, useState } from 'react';\n"
+                "import { imported } from './lib';\n"
+                "import { useStore } from './useStore';\n"
+                "\n"
+                "const moduleConst = wrap(() => 1);\n"
+                "\n"
+                "export function Panel(props: Props, onParam: () => void) {\n"
+                "  const [open, setOpen] = useState(false);\n"
+                "  const { removeItem } = useStore();\n"
+                "  const submitForm = useCallback(async (v: string) => v, []);\n"
+                "  const typedLocal = pick() as () => void;\n"
+                "  const made = new Maker();\n"
+                "  const aliasLocal = moduleLevel;\n"
+                "  const memberAlias = props.onSave;\n"
+                "  const boundAlias = props.onSave.bind(props) as unknown as () => void;\n"
+                "  const pickedAlias = (props.flag ? moduleLevel : imported);\n"
+                "  const plainArrow = () => 1;\n"
+                "  const castArrow = ((x: number) => x) as Fn;\n"
+                "  function nestedDecl() { return 2; }\n"
+                "  const go = () => {\n"
+                "    submitForm('x');\n"
+                "    lateBound();\n"
+                "    setOpen(!open);\n"
+                "    onParam();\n"
+                "    typedLocal();\n"
+                "    made();\n"
+                "    aliasLocal();\n"
+                "    memberAlias();\n"
+                "    boundAlias();\n"
+                "    pickedAlias();\n"
+                "    removeItem(1);\n"
+                "    plainArrow();\n"
+                "    castArrow(1);\n"
+                "    nestedDecl();\n"
+                "    moduleLevel();\n"
+                "    moduleConst();\n"
+                "    imported();\n"
+                "  };\n"
+                "  const lateBound = useCallback(() => 0, []);\n"
+                "  return <button onClick={go} />;\n"
+                "}\n"
+                "\n"
+                "export function sibling() {\n"
+                "  return unboundHere();\n"
+                "}\n",
+                CBM_LANG_TSX, "t", "Panel.tsx");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     cbm_result_compact(r);
@@ -16036,9 +16025,9 @@ TEST(extract_cpp_catch2_test_case_is_a_test_function) {
                       "    }\n"
                       "}\n";
     cbm_test_declarations_t *defaults = cbm_test_declarations_parse(NULL, 0, true);
-    CBMFileResult *r = cbm_extract_file_ex_with_tests(src, (int)strlen(src), CBM_LANG_CPP, "t",
-                                                      "case_tests.cpp", 0, NULL, NULL, NULL, NULL,
-                                                      defaults, NULL);
+    CBMFileResult *r =
+        cbm_extract_file_ex_with_tests(src, (int)strlen(src), CBM_LANG_CPP, "t", "case_tests.cpp",
+                                       0, NULL, NULL, NULL, NULL, defaults, NULL);
     cbm_test_declarations_free(defaults);
     ASSERT_NOT_NULL(r);
     ASSERT_TRUE(r->parse_incomplete);
@@ -16054,8 +16043,8 @@ TEST(extract_typescript_nul_byte_in_string_parses_cleanly) {
     static const char src[] = "export function key(a: string, b: string): string {\n"
                               "  return a + '\0' + b;\n"
                               "}\n";
-    CBMFileResult *r =
-        cbm_extract_file(src, (int)(sizeof(src) - 1), CBM_LANG_TYPESCRIPT, "t", "key.ts", 0, NULL, NULL);
+    CBMFileResult *r = cbm_extract_file(src, (int)(sizeof(src) - 1), CBM_LANG_TYPESCRIPT, "t",
+                                        "key.ts", 0, NULL, NULL);
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->parse_incomplete);
     ASSERT_EQ(r->error_region_count, 0);
@@ -20217,9 +20206,13 @@ TEST(objectscript_udl_trigger_member) {
 }
 
 TEST(objectscript_udl_trigger_body_quit) {
-    static const char *const lines[] = {"Class MyApp.Patient Extends %Persistent", "{",
+    static const char *const lines[] = {"Class MyApp.Patient Extends %Persistent",
+                                        "{",
                                         "Trigger OnDeleteSQL [ Event = DELETE, Time = AFTER ] {",
-                                        "    Quit", "}", "}", NULL};
+                                        "    Quit",
+                                        "}",
+                                        "}",
+                                        NULL};
     CBMFileResult *r = extract_lines(lines, CBM_LANG_OBJECTSCRIPT_UDL, "Patient.cls");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
@@ -22910,9 +22903,8 @@ TEST(python_namespace_facts_settled_imports) {
         char source[512];
         snprintf(source, sizeof(source), "from .m import F\n%s", tail);
         CBMFileResult *r = extract(source, CBM_LANG_PYTHON, "t", "pkg/__init__.py");
-        int got = py_facts_valid_complete(r)
-                      ? py_facts_settled(r, CBM_PY_NS_IMPORT_NAME, "F")
-                      : CBM_NOT_FOUND;
+        int got = py_facts_valid_complete(r) ? py_facts_settled(r, CBM_PY_NS_IMPORT_NAME, "F")
+                                             : CBM_NOT_FOUND;
         if (got != (i < KEPT)) {
             printf("  settled %d, want %d after:\n%s", got, i < KEPT, tail);
             wrong++;
@@ -22999,14 +22991,15 @@ TEST(python_namespace_facts_settled_star_and_all) {
         {"__all__ = ['a']\n__all__.append('b')\n", CBM_PY_NS_ALL_SET, 0, NULL},
         {"__all__ = ['a']\nextend(__all__)\n", CBM_PY_NS_ALL_SET, 0, NULL},
         {"__all__ = ['a']\nif x:\n    __all__ += ['b']\n", CBM_PY_NS_ALL_SET, 0, NULL},
-        {"__all__ = ['a']\nprint(1)\ndef g(f):\n    __all__.append(f)\n", CBM_PY_NS_ALL_SET, 0, NULL},
+        {"__all__ = ['a']\nprint(1)\ndef g(f):\n    __all__.append(f)\n", CBM_PY_NS_ALL_SET, 0,
+         NULL},
         {"__all__ = ['a']\nglobals()['x'] = 1\n", CBM_PY_NS_ALL_SET, 0, NULL},
     };
     int wrong = 0;
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CBMFileResult *r = extract(cases[i].source, CBM_LANG_PYTHON, "t", "pkg/__init__.py");
-        int got = py_facts_valid_complete(r) ? py_facts_settled(r, cases[i].kind, NULL)
-                                             : CBM_NOT_FOUND;
+        int got =
+            py_facts_valid_complete(r) ? py_facts_settled(r, cases[i].kind, NULL) : CBM_NOT_FOUND;
         char names[64] = "";
         const CBMPyNamespaceFact *f = got >= 0 ? r->py_namespace.items : NULL;
         while (f && f->kind != cases[i].kind)
@@ -23593,8 +23586,7 @@ static int vb_assert_receiver_type(const char *src, const char *callee, const ch
     const char *got = NULL;
     bool found = false;
     for (int i = 0; i < r->calls.count; i++) {
-        if (r->calls.items[i].callee_name &&
-            strcmp(r->calls.items[i].callee_name, callee) == 0) {
+        if (r->calls.items[i].callee_name && strcmp(r->calls.items[i].callee_name, callee) == 0) {
             got = cbm_vb_call_receiver_type(r, i);
             found = true;
             break;
@@ -24292,16 +24284,17 @@ TEST(vb_extension_method_marks_extension_props) {
     /* <Extension()> records the marker and the first parameter's declared
      * type, so the resolve paths can answer a call no instance member owns
      * (review #3402). */
-    CBMFileResult *r = extract("Module StringExtensions\n"
-                               "    <Extension()>\n"
-                               "    Public Function RightLast(value As String, n As Integer) As String\n"
-                               "        Return value\n"
-                               "    End Function\n"
-                               "    Public Function Plain(value As String) As String\n"
-                               "        Return value\n"
-                               "    End Function\n"
-                               "End Module\n",
-                               CBM_LANG_VISUALBASIC, "t", "StringExtensions.vb");
+    CBMFileResult *r =
+        extract("Module StringExtensions\n"
+                "    <Extension()>\n"
+                "    Public Function RightLast(value As String, n As Integer) As String\n"
+                "        Return value\n"
+                "    End Function\n"
+                "    Public Function Plain(value As String) As String\n"
+                "        Return value\n"
+                "    End Function\n"
+                "End Module\n",
+                CBM_LANG_VISUALBASIC, "t", "StringExtensions.vb");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     int ext = 0, plain = 0;
@@ -24638,17 +24631,18 @@ TEST(vb_region_does_not_break_extraction) {
 TEST(vb_winforms_designer_shapes) {
     /* Designer-generated file shapes: attribute with `_` continuation before
      * the class, Partial modifier, WithEvents fields, As New initializers. */
-    CBMFileResult *r = extract("<Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()> _\n"
-                               "Partial Class Form1\n"
-                               "    Inherits System.Windows.Forms.Form\n"
-                               "    Private components As System.ComponentModel.IContainer\n"
-                               "    Friend WithEvents Button1 As System.Windows.Forms.Button\n"
-                               "    Private Sub InitializeComponent()\n"
-                               "        Me.Button1 = New System.Windows.Forms.Button()\n"
-                               "        Me.SuspendLayout()\n"
-                               "    End Sub\n"
-                               "End Class\n",
-                               CBM_LANG_VISUALBASIC, "t", "Form1.Designer.vb");
+    CBMFileResult *r =
+        extract("<Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()> _\n"
+                "Partial Class Form1\n"
+                "    Inherits System.Windows.Forms.Form\n"
+                "    Private components As System.ComponentModel.IContainer\n"
+                "    Friend WithEvents Button1 As System.Windows.Forms.Button\n"
+                "    Private Sub InitializeComponent()\n"
+                "        Me.Button1 = New System.Windows.Forms.Button()\n"
+                "        Me.SuspendLayout()\n"
+                "    End Sub\n"
+                "End Class\n",
+                CBM_LANG_VISUALBASIC, "t", "Form1.Designer.vb");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     ASSERT(has_def(r, "Class", "Form1"));
@@ -24662,14 +24656,15 @@ TEST(vb_winforms_designer_shapes) {
 TEST(vb_handles_and_addhandler_parse) {
     /* Handles clause + AddHandler/AddressOf statement must not break parsing;
      * the method defs and the AddressOf handler reference must survive. */
-    CBMFileResult *r = extract("Class Form1\n"
-                               "    Private Sub OnClick(sender As Object, e As EventArgs) Handles Button1.Click\n"
-                               "    End Sub\n"
-                               "    Private Sub Wire()\n"
-                               "        AddHandler Button1.Click, AddressOf OnClick\n"
-                               "    End Sub\n"
-                               "End Class\n",
-                               CBM_LANG_VISUALBASIC, "t", "Form1.vb");
+    CBMFileResult *r =
+        extract("Class Form1\n"
+                "    Private Sub OnClick(sender As Object, e As EventArgs) Handles Button1.Click\n"
+                "    End Sub\n"
+                "    Private Sub Wire()\n"
+                "        AddHandler Button1.Click, AddressOf OnClick\n"
+                "    End Sub\n"
+                "End Class\n",
+                CBM_LANG_VISUALBASIC, "t", "Form1.vb");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->has_error);
     ASSERT(has_def(r, "Method", "OnClick"));
@@ -25041,9 +25036,10 @@ TEST(go_kit_grpc_client_names_issue3537) {
         "cart.v1.Cart Get");
     ASSERT_STR_EQ(go_kit_names(kit, "var client = " KIT_NEW("conn, cartService, \"Get\"")),
                   "cart.v1.Cart Get");
-    ASSERT_STR_EQ(go_kit_names(kit, KIT_FN("conn C", "const cartService = \"cart.v2.Cart\"\n" KIT_NEW(
-                                                         "conn, cartService, \"Get\""))),
-                  "cart.v2.Cart Get");
+    ASSERT_STR_EQ(
+        go_kit_names(kit, KIT_FN("conn C", "const cartService = \"cart.v2.Cart\"\n" KIT_NEW(
+                                               "conn, cartService, \"Get\""))),
+        "cart.v2.Cart Get");
     /* Names this file does not declare. */
     ASSERT_STR_EQ(go_kit_names(kit, KIT_FN("conn C", KIT_NEW("conn, otherService, \"Get\""))),
                   "? Get");

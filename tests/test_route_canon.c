@@ -98,7 +98,8 @@ TEST(route_canon_strips_query_string) {
     char b[128];
     ASSERT_STR_EQ(cbm_route_canon_path("/api/daily?date={}", b, sizeof(b)), "/api/daily");
     ASSERT_STR_EQ(cbm_route_canon_path("/api/daily?x=1", b, sizeof(b)), "/api/daily");
-    ASSERT_STR_EQ(cbm_route_canon_path("/api/items/:id?expand=true", b, sizeof(b)), "/api/items/{}");
+    ASSERT_STR_EQ(cbm_route_canon_path("/api/items/:id?expand=true", b, sizeof(b)),
+                  "/api/items/{}");
     PASS();
 }
 
@@ -139,9 +140,8 @@ TEST(route_nodes_link_any_http_caller_to_method_handler) {
     int64_t get_route = cbm_gbuf_upsert_node(gb, "Route", "/api/items", "__route__GET__/api/items",
                                              "", 0, 0, "{\"method\":\"GET\"}");
 
-    cbm_gbuf_insert_edge(
-        gb, caller, any_route, "HTTP_CALLS",
-        "{\"callee\":\"api\",\"url_path\":\"/api/items\",\"via\":\"arg_url\"}");
+    cbm_gbuf_insert_edge(gb, caller, any_route, "HTTP_CALLS",
+                         "{\"callee\":\"api\",\"url_path\":\"/api/items\",\"via\":\"arg_url\"}");
     cbm_gbuf_insert_edge(gb, handler, get_route, "HANDLES", "{\"handler\":\"api.handleItems\"}");
 
     cbm_pipeline_create_route_nodes(gb);
@@ -170,13 +170,10 @@ TEST(route_nodes_any_with_own_handler_does_not_fan_out) {
     int64_t get_route = cbm_gbuf_upsert_node(gb, "Route", "/api/items", "__route__GET__/api/items",
                                              "", 0, 0, "{\"method\":\"GET\"}");
 
-    cbm_gbuf_insert_edge(
-        gb, caller, any_route, "HTTP_CALLS",
-        "{\"callee\":\"api\",\"url_path\":\"/api/items\",\"via\":\"arg_url\"}");
-    cbm_gbuf_insert_edge(gb, any_handler, any_route, "HANDLES",
-                         "{\"handler\":\"api.anyHandler\"}");
-    cbm_gbuf_insert_edge(gb, get_handler, get_route, "HANDLES",
-                         "{\"handler\":\"api.getHandler\"}");
+    cbm_gbuf_insert_edge(gb, caller, any_route, "HTTP_CALLS",
+                         "{\"callee\":\"api\",\"url_path\":\"/api/items\",\"via\":\"arg_url\"}");
+    cbm_gbuf_insert_edge(gb, any_handler, any_route, "HANDLES", "{\"handler\":\"api.anyHandler\"}");
+    cbm_gbuf_insert_edge(gb, get_handler, get_route, "HANDLES", "{\"handler\":\"api.getHandler\"}");
 
     cbm_pipeline_create_route_nodes(gb);
 

@@ -1546,12 +1546,12 @@ TEST(sql_values_scanner_keeps_positions_of_kept_text_issue1735) {
 static const char *const JSX_AMP_BODIES[] = {
     /* the #1736 shape: '&' + letter in a double-quoted attribute */
     "<link href=\"https://fonts.x/css2?family=Inter:wght@300;400&family=Syne&display=swap\" />",
-    "<link href='https://x.com/a?a=1&b=2' />", /* single-quoted attribute */
-    "<p title=\"a&\">x</p>",                   /* '&' right before the quote */
-    "<p>Tom &Jerry</p>",                       /* '&' + letter in JSX text */
-    "<p>Tom & Jerry</p>",                      /* '&' + space in JSX text */
+    "<link href='https://x.com/a?a=1&b=2' />",              /* single-quoted attribute */
+    "<p title=\"a&\">x</p>",                                /* '&' right before the quote */
+    "<p>Tom &Jerry</p>",                                    /* '&' + letter in JSX text */
+    "<p>Tom & Jerry</p>",                                   /* '&' + space in JSX text */
     "<th className=\"p-4 font-semibold\">Role & Dept</th>", /* #2481 report reproduction */
-    "<p>x &1 y</p>",                           /* '&' + digit in JSX text */
+    "<p>x &1 y</p>",                                        /* '&' + digit in JSX text */
     /* controls: references keep parsing; '& ' / '&1' in attributes */
     "<p title=\"x&amp;y&#38;z & w &1\">A&amp;B &#38; C</p>",
 };
@@ -1911,37 +1911,37 @@ TEST(cpp_empty_brace_default_keeps_broken_file_issue2482) {
 }
 
 TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial) {
-    const char *src =
-        "typedef vector_t(int) IntVec;\n"
-        "struct Counter { int fetch_add(int n) { return n; } };\n"
-        "struct Metrics { Counter hits; Counter by_kind[2]; };\n"
-        "struct Flusher { static constexpr auto kFlush = &Flusher::flush; int flush(int n) { return n; } };\n"
-        "class Widget {\n"
-        "signals:\n"
-        "    void changed(int v);\n"
-        "public slots:\n"
-        "    void on_tick(Metrics *m, Counter Metrics::*f, Flusher *r) {\n"
-        "        (m->*f).fetch_add(1);\n"
-        "        (m->*f)[0].fetch_add(1);\n"
-        "        (r->*Flusher::kFlush)(1);\n"
-        "        const char *msg = \"prefix \" APP_TAG \" suffix \" PRIu64 \"!\";\n"
-        "        (void)msg;\n"
-        "        emit changed(1);\n"
-        "    }\n"
-        "};\n"
-        "template <typename T>\n"
-        "struct Box {\n"
-        "    Box &operator=(const Box &rhs) { return *this; }\n"
-        "    void assign_and_sort(const Box &rhs, T &x) {\n"
-        "        using Ns::foo, Ns::bar;\n"
-        "        operator=(rhs);\n"
-        "        x.sort(typename T::Order());\n"
-        "        void *elem = nullptr;\n"
-        "        FOREACH_ITEM(elem, x.get()) {\n"
-        "            (void)elem;\n"
-        "        }\n"
-        "    }\n"
-        "};\n";
+    const char *src = "typedef vector_t(int) IntVec;\n"
+                      "struct Counter { int fetch_add(int n) { return n; } };\n"
+                      "struct Metrics { Counter hits; Counter by_kind[2]; };\n"
+                      "struct Flusher { static constexpr auto kFlush = &Flusher::flush; int "
+                      "flush(int n) { return n; } };\n"
+                      "class Widget {\n"
+                      "signals:\n"
+                      "    void changed(int v);\n"
+                      "public slots:\n"
+                      "    void on_tick(Metrics *m, Counter Metrics::*f, Flusher *r) {\n"
+                      "        (m->*f).fetch_add(1);\n"
+                      "        (m->*f)[0].fetch_add(1);\n"
+                      "        (r->*Flusher::kFlush)(1);\n"
+                      "        const char *msg = \"prefix \" APP_TAG \" suffix \" PRIu64 \"!\";\n"
+                      "        (void)msg;\n"
+                      "        emit changed(1);\n"
+                      "    }\n"
+                      "};\n"
+                      "template <typename T>\n"
+                      "struct Box {\n"
+                      "    Box &operator=(const Box &rhs) { return *this; }\n"
+                      "    void assign_and_sort(const Box &rhs, T &x) {\n"
+                      "        using Ns::foo, Ns::bar;\n"
+                      "        operator=(rhs);\n"
+                      "        x.sort(typename T::Order());\n"
+                      "        void *elem = nullptr;\n"
+                      "        FOREACH_ITEM(elem, x.get()) {\n"
+                      "            (void)elem;\n"
+                      "        }\n"
+                      "    }\n"
+                      "};\n";
     CBMFileResult *r = do_extract(src, CBM_LANG_CPP, "src/widget.cpp");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->parse_incomplete);
@@ -1950,36 +1950,35 @@ TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial) {
 }
 
 TEST(cpp_emit_callable_and_qt_emit_not_partial) {
-    const char *src =
-        "void run(int *ptr, int x) {\n"
-        "    const auto fn = [&](auto&& emit) {\n"
-        "        emit(*ptr);\n"
-        "        emit(x);\n"
-        "    };\n"
-        "    fn([](int) {});\n"
-        "    emit(*ptr);\n"
-        "    emit(x);\n"
-        "    emit = 1;\n"
-        "    emit++;\n"
-        "    emit.foo();\n"
-        "    emit->bar();\n"
-        "    emit<int>(x);\n"
-        "    emit(x).foo();\n"
-        "    Q_EMIT(x);\n"
-        "}\n"
-        "struct signals { signals() {} };\n"
-        "struct Holder { signals mask; };\n"
-        "class Widget {\n"
-        "signals:\n"
-        "    void valueChanged(int v);\n"
-        "    void ready();\n"
-        "public slots:\n"
-        "    void trigger() {\n"
-        "        emit valueChanged(42);\n"
-        "        Q_EMIT ready();\n"
-        "        emit this->valueChanged(1);\n"
-        "    }\n"
-        "};\n";
+    const char *src = "void run(int *ptr, int x) {\n"
+                      "    const auto fn = [&](auto&& emit) {\n"
+                      "        emit(*ptr);\n"
+                      "        emit(x);\n"
+                      "    };\n"
+                      "    fn([](int) {});\n"
+                      "    emit(*ptr);\n"
+                      "    emit(x);\n"
+                      "    emit = 1;\n"
+                      "    emit++;\n"
+                      "    emit.foo();\n"
+                      "    emit->bar();\n"
+                      "    emit<int>(x);\n"
+                      "    emit(x).foo();\n"
+                      "    Q_EMIT(x);\n"
+                      "}\n"
+                      "struct signals { signals() {} };\n"
+                      "struct Holder { signals mask; };\n"
+                      "class Widget {\n"
+                      "signals:\n"
+                      "    void valueChanged(int v);\n"
+                      "    void ready();\n"
+                      "public slots:\n"
+                      "    void trigger() {\n"
+                      "        emit valueChanged(42);\n"
+                      "        Q_EMIT ready();\n"
+                      "        emit this->valueChanged(1);\n"
+                      "    }\n"
+                      "};\n";
     CBMFileResult *r = do_extract(src, CBM_LANG_CPP, "src/emit_test.cpp");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->parse_incomplete);
@@ -1991,15 +1990,16 @@ TEST(cpp_emit_callable_and_qt_emit_not_partial) {
  * values, `= {{"key", "value"}}`, was no longer repaired as a missing type: the
  * class around it and the method disappeared. */
 TEST(cpp_nonempty_brace_default_keeps_class_issue2482) {
-    const char *src = "namespace app {\n"
-                      "class SinkTest : public Base {\n"
-                      "  void add_gauge(const std::string& name, uint64_t value, bool used = true,\n"
-                      "                 const TagVector& tags = {{\"key\", \"value\"}}) {\n"
-                      "    snapshot(name, value);\n"
-                      "  }\n"
-                      "  void after() {}\n"
-                      "};\n"
-                      "}  // namespace app\n";
+    const char *src =
+        "namespace app {\n"
+        "class SinkTest : public Base {\n"
+        "  void add_gauge(const std::string& name, uint64_t value, bool used = true,\n"
+        "                 const TagVector& tags = {{\"key\", \"value\"}}) {\n"
+        "    snapshot(name, value);\n"
+        "  }\n"
+        "  void after() {}\n"
+        "};\n"
+        "}  // namespace app\n";
     CBMFileResult *r = do_extract(src, CBM_LANG_CPP, "src/sink_test.cpp");
     ASSERT_NOT_NULL(r);
     bool cls = has_def(r, "SinkTest");
@@ -2920,36 +2920,35 @@ TEST(vbnet_vendored_grammar_still_flags_broken_source) {
  * keyword as an ordinary variable (`Dim x = From.UOMClass`, `From = addr`),
  * and a relational operator split by whitespace (`< =`). */
 TEST(vbnet_vendored_grammar_parses_statement_and_query_forms) {
-    static const char src[] =
-        "Public Class C\n"
-        "    Public Sub M()\n"
-        "        ReDim Preserve calcSrc.seg(9)\n"
-        "        Dim y = xs.Where(Function(o) o.X = 1) _\n"
-        "            .FirstOrDefault()? _\n"
-        "            .Foo\n"
-        "        REM legacy comment\n"
-        "Return\n"
-        "    End Sub\n"
-        "    Public Sub New(Aggregates As Integer)\n"
-        "        Aggregate(Aggregates)\n"
-        "    End Sub\n"
-        "    Public Sub Q(items As List(Of Integer))\n"
-        "        Dim a = From m In items\n"
-        "                Group By m\n"
-        "                Into Items = Group\n"
-        "        Dim b = From m In items\n"
-        "                Group m By K = m\n"
-        "                Into Items = Group\n"
-        "                Select Items.Count()\n"
-        "    End Sub\n"
-        "    Public Sub R()\n"
-        "        Dim x = From.UOMClass\n"
-        "        From = addr\n"
-        "        f(From, other)\n"
-        "        If 1 < = 2 Then\n"
-        "        End If\n"
-        "    End Sub\n"
-        "End Class\n";
+    static const char src[] = "Public Class C\n"
+                              "    Public Sub M()\n"
+                              "        ReDim Preserve calcSrc.seg(9)\n"
+                              "        Dim y = xs.Where(Function(o) o.X = 1) _\n"
+                              "            .FirstOrDefault()? _\n"
+                              "            .Foo\n"
+                              "        REM legacy comment\n"
+                              "Return\n"
+                              "    End Sub\n"
+                              "    Public Sub New(Aggregates As Integer)\n"
+                              "        Aggregate(Aggregates)\n"
+                              "    End Sub\n"
+                              "    Public Sub Q(items As List(Of Integer))\n"
+                              "        Dim a = From m In items\n"
+                              "                Group By m\n"
+                              "                Into Items = Group\n"
+                              "        Dim b = From m In items\n"
+                              "                Group m By K = m\n"
+                              "                Into Items = Group\n"
+                              "                Select Items.Count()\n"
+                              "    End Sub\n"
+                              "    Public Sub R()\n"
+                              "        Dim x = From.UOMClass\n"
+                              "        From = addr\n"
+                              "        f(From, other)\n"
+                              "        If 1 < = 2 Then\n"
+                              "        End If\n"
+                              "    End Sub\n"
+                              "End Class\n";
     TSParser *parser = ts_parser_new();
     ASSERT_NOT_NULL(parser);
     ASSERT_TRUE(ts_parser_set_language(parser, tree_sitter_vbnet()));
@@ -2966,22 +2965,21 @@ TEST(vbnet_vendored_grammar_parses_statement_and_query_forms) {
  * between two methods of a class, and between Case clauses of a Select — not
  * only where a statement is allowed. */
 TEST(vbnet_vendored_grammar_parses_rem_comment_positions) {
-    static const char src[] =
-        "REM top of file\n"
-        "Public Class C\n"
-        "    Public Sub A()\n"
-        "    End Sub\n"
-        "REM between methods\n"
-        "    Public Sub M(x As Integer)\n"
-        "        Select Case x\n"
-        "            Case 1\n"
-        "                Foo()\n"
-        "REM between cases\n"
-        "            Case 2\n"
-        "                Bar()\n"
-        "        End Select\n"
-        "    End Sub\n"
-        "End Class\n";
+    static const char src[] = "REM top of file\n"
+                              "Public Class C\n"
+                              "    Public Sub A()\n"
+                              "    End Sub\n"
+                              "REM between methods\n"
+                              "    Public Sub M(x As Integer)\n"
+                              "        Select Case x\n"
+                              "            Case 1\n"
+                              "                Foo()\n"
+                              "REM between cases\n"
+                              "            Case 2\n"
+                              "                Bar()\n"
+                              "        End Select\n"
+                              "    End Sub\n"
+                              "End Class\n";
     TSParser *parser = ts_parser_new();
     ASSERT_NOT_NULL(parser);
     ASSERT_TRUE(ts_parser_set_language(parser, tree_sitter_vbnet()));
@@ -3028,10 +3026,10 @@ static const char VBA_CLASS_SOURCE[] =
     "\n"
     "#If VBA7 Then\n"
     "Private Declare PtrSafe Sub CopyMemory Lib \"kernel32\" Alias \"RtlMoveMemory\" "
-        "(ByRef Destination As Any, ByRef Source As Any, ByVal Length As LongPtr)\n"
+    "(ByRef Destination As Any, ByRef Source As Any, ByVal Length As LongPtr)\n"
     "#Else\n"
     "Private Declare Sub CopyMemory Lib \"kernel32\" Alias \"RtlMoveMemory\" (ByRef "
-        "Destination As Any, ByRef Source As Any, ByVal Length As Long)\n"
+    "Destination As Any, ByRef Source As Any, ByVal Length As Long)\n"
     "#End If\n"
     "\n"
     "#If (VBA7 = 0) Then\n"
@@ -3175,8 +3173,8 @@ TEST(vba_vendored_grammar_parses_dual_target_vb6_class_clean) {
     ASSERT_NOT_NULL(parser);
     /* The vendored runtime accepts the generated ABI (15). */
     ASSERT_TRUE(ts_parser_set_language(parser, tree_sitter_vba()));
-    TSTree *tree = ts_parser_parse_string(parser, NULL, VBA_CLASS_SOURCE,
-                                          (uint32_t)strlen(VBA_CLASS_SOURCE));
+    TSTree *tree =
+        ts_parser_parse_string(parser, NULL, VBA_CLASS_SOURCE, (uint32_t)strlen(VBA_CLASS_SOURCE));
     ASSERT_NOT_NULL(tree);
     TSNode root = ts_tree_root_node(tree);
     ASSERT_STR_EQ(ts_node_type(root), "source_file");
@@ -3203,8 +3201,8 @@ TEST(vba_vendored_grammar_parses_vb6_form_clean) {
     TSParser *parser = ts_parser_new();
     ASSERT_NOT_NULL(parser);
     ASSERT_TRUE(ts_parser_set_language(parser, tree_sitter_vba()));
-    TSTree *tree = ts_parser_parse_string(parser, NULL, VBA_FORM_SOURCE,
-                                          (uint32_t)strlen(VBA_FORM_SOURCE));
+    TSTree *tree =
+        ts_parser_parse_string(parser, NULL, VBA_FORM_SOURCE, (uint32_t)strlen(VBA_FORM_SOURCE));
     ASSERT_NOT_NULL(tree);
     TSNode root = ts_tree_root_node(tree);
     ASSERT_FALSE(ts_node_has_error(root));
@@ -3253,8 +3251,7 @@ static const char *SQLITE_VALID_MIGRATION =
     "CREATE UNIQUE INDEX IF NOT EXISTS registrations_name ON registrations(name)\n"
     "  WHERE name IS NOT NULL;\n";
 
-static const char *SQLITE_MALFORMED =
-    "CREATE TABLE broken ???;\n";
+static const char *SQLITE_MALFORMED = "CREATE TABLE broken ???;\n";
 
 TEST(sqlite_valid_migration_not_flagged) {
     CBMFileResult *r = do_extract(SQLITE_VALID_MIGRATION, CBM_LANG_SQL, "migration.sql");
@@ -3388,18 +3385,17 @@ TEST(sqlite_pragma_forms_not_flagged_issue2246) {
 }
 
 TEST(pg_do_dollar_block_and_plpgsql_function_not_partial) {
-    const char *src =
-        "DO $$\n"
-        "BEGIN\n"
-        "    IF NOT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'items') THEN\n"
-        "        CREATE TABLE items (id INT PRIMARY KEY);\n"
-        "    END IF;\n"
-        "END $$;\n"
-        "\n"
-        "DO LANGUAGE plpgsql $mig$\n"
-        "BEGIN\n"
-        "    PERFORM 1;\n"
-        "END $mig$;\n";
+    const char *src = "DO $$\n"
+                      "BEGIN\n"
+                      "    IF NOT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'items') THEN\n"
+                      "        CREATE TABLE items (id INT PRIMARY KEY);\n"
+                      "    END IF;\n"
+                      "END $$;\n"
+                      "\n"
+                      "DO LANGUAGE plpgsql $mig$\n"
+                      "BEGIN\n"
+                      "    PERFORM 1;\n"
+                      "END $mig$;\n";
     CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/001_init.sql");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->parse_incomplete);
@@ -3408,14 +3404,13 @@ TEST(pg_do_dollar_block_and_plpgsql_function_not_partial) {
 }
 
 TEST(pg_create_function_plpgsql_dollar_body_not_partial) {
-    const char *src =
-        "CREATE OR REPLACE FUNCTION guard_fn()\n"
-        "RETURNS trigger\n"
-        "AS $$\n"
-        "BEGIN\n"
-        "    RAISE EXCEPTION 'immutable';\n"
-        "END;\n"
-        "$$ LANGUAGE plpgsql;\n";
+    const char *src = "CREATE OR REPLACE FUNCTION guard_fn()\n"
+                      "RETURNS trigger\n"
+                      "AS $$\n"
+                      "BEGIN\n"
+                      "    RAISE EXCEPTION 'immutable';\n"
+                      "END;\n"
+                      "$$ LANGUAGE plpgsql;\n";
     CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/002_guard.sql");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->parse_incomplete);
@@ -3429,7 +3424,8 @@ TEST(pg_insert_on_conflict_targets_not_partial) {
         "INSERT INTO users (email) VALUES ('x@y.z') ON CONFLICT DO NOTHING;\n"
         "INSERT INTO users (email, active) VALUES ('c@d.e', true)\n"
         "    ON CONFLICT (email) WHERE active DO UPDATE SET active = EXCLUDED.active;\n"
-        "INSERT INTO users (email) VALUES ('f@g.h') ON CONFLICT ON CONSTRAINT uq_users_email DO NOTHING;\n";
+        "INSERT INTO users (email) VALUES ('f@g.h') ON CONFLICT ON CONSTRAINT uq_users_email DO "
+        "NOTHING;\n";
     CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/003_upsert.sql");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->parse_incomplete);
@@ -3438,10 +3434,9 @@ TEST(pg_insert_on_conflict_targets_not_partial) {
 }
 
 TEST(pg_insert_select_where_without_from_not_partial) {
-    const char *src =
-        "INSERT INTO boards (name, owner_id)\n"
-        "SELECT 'main', 1 WHERE NOT EXISTS (SELECT 1 FROM boards);\n"
-        "SELECT name FROM boards WHERE owner_id = 1;\n";
+    const char *src = "INSERT INTO boards (name, owner_id)\n"
+                      "SELECT 'main', 1 WHERE NOT EXISTS (SELECT 1 FROM boards);\n"
+                      "SELECT name FROM boards WHERE owner_id = 1;\n";
     CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/004_seed.sql");
     ASSERT_NOT_NULL(r);
     ASSERT_FALSE(r->parse_incomplete);

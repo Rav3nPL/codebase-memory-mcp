@@ -1687,6 +1687,9 @@ static inline int cbm_count_source_lines(const char *src, int len) {
     return lines;
 }
 
+void cbm_pipeline_set_file_end_line(cbm_gbuf_t *gb, const char *project, const char *rel,
+                                    int end_line);
+
 int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *files, int file_count,
                             CBMFileResult **result_cache, _Atomic int64_t *shared_ids,
                             int worker_count, const cbm_parallel_extract_opts_t *opts);

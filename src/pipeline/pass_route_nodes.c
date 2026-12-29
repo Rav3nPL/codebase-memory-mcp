@@ -2276,8 +2276,8 @@ static void link_any_http_to_method_routes(cbm_gbuf_t *gb) {
     CBMHashTable *any_by_path = NULL;
     for (int i = 0; i < route_count; i++) {
         const cbm_gbuf_node_t *r = routes[i];
-        if (!r->qualified_name || strncmp(r->qualified_name, "__route__ANY__/",
-                                          SLEN("__route__ANY__/")) != 0) {
+        if (!r->qualified_name ||
+            strncmp(r->qualified_name, "__route__ANY__/", SLEN("__route__ANY__/")) != 0) {
             continue;
         }
         const char *path = r->qualified_name + SLEN(any_prefix);
