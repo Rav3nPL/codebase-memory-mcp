@@ -1158,7 +1158,7 @@ static const char *c_enclosing_scoped_tail(const char *enclosing_class_qn) {
     if (!enclosing_class_qn) {
         return NULL;
     }
-    const char *dot = strchr(enclosing_class_qn, '.');
+    const char *dot = strrchr(enclosing_class_qn, '.');
     return dot ? dot + 1 : enclosing_class_qn;
 }
 
