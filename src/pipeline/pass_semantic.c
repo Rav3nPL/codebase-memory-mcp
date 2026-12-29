@@ -1027,9 +1027,13 @@ static bool ovr_is_cpp_class(const cbm_gbuf_node_t *cls) {
         base = bs;
     }
     CBMLanguage lang = cbm_language_for_indexed_filename(base ? base + 1 : cls->file_path);
-    /* .h headers map to CBM_LANG_C by filename alone, yet C has no class
-     * inheritance — any .h class participating in INHERITS/OVERRIDE is C++. */
-    return lang == CBM_LANG_CPP || lang == CBM_LANG_CUDA || lang == CBM_LANG_C;
+    if (lang == CBM_LANG_CPP || lang == CBM_LANG_CUDA) {
+        return true;
+    }
+    /* .h headers map to CBM_LANG_C by filename alone; require the content-
+     * disambiguated "cpp_class" tag so Objective-C .h classes keep OVERRIDE. */
+    return lang == CBM_LANG_C && cls->properties_json &&
+           strstr(cls->properties_json, "\"cpp_class\":\"" CBM_CPP_VIRTUAL_TRUE "\"") != NULL;
 }
 
 static bool ovr_is_cpp_virtual(const cbm_gbuf_node_t *m) {

@@ -12327,6 +12327,13 @@ static void emit_class_def(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec *s
     if (ctx->language == CBM_LANG_KOTLIN) {
         def.decl_owner = kt_member_type_owner(ctx, node);
     }
+    if ((ctx->language == CBM_LANG_CPP || ctx->language == CBM_LANG_CUDA) && ctx->rel_path) {
+        size_t rlen = strlen(ctx->rel_path);
+        if (rlen >= 2 && strcmp(ctx->rel_path + rlen - 2, ".h") == 0) {
+            def.extra_props =
+                cbm_props_with_pair(a, def.extra_props, "cpp_class", CBM_CPP_VIRTUAL_TRUE);
+        }
+    }
     if (ctx->language == CBM_LANG_SWIFT && ctx->module_qn) {
         TSNode kind_node = ts_node_child_by_field_name(node, TS_FIELD("declaration_kind"));
         size_t module_len = strlen(ctx->module_qn);
