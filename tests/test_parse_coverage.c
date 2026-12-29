@@ -1903,10 +1903,44 @@ TEST(cpp_empty_brace_default_keeps_broken_file_issue2482) {
     for (int i = 0; i < r->defs.count; i++) {
         const CBMDefinition *d = &r->defs.items[i];
         named = named || (d->name && strcmp(d->name, "read_ports") == 0 && d->qualified_name &&
-                          strstr(d->qualified_name, "app::config.read_ports"));
+                          strstr(d->qualified_name, "app.config.read_ports"));
     }
     cbm_free_result(r);
     ASSERT_TRUE(named);
+    PASS();
+}
+
+TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial) {
+    const char *src =
+        "typedef vector_t(int) IntVec;\n"
+        "struct Counter { int fetch_add(int n) { return n; } };\n"
+        "struct Metrics { Counter hits; Counter by_kind[2]; };\n"
+        "struct Flusher { static constexpr auto kFlush = &Flusher::flush; int flush(int n) { return n; } };\n"
+        "class Widget {\n"
+        "signals:\n"
+        "    void changed(int v);\n"
+        "public slots:\n"
+        "    void on_tick(Metrics *m, Counter Metrics::*f, Flusher *r) {\n"
+        "        (m->*f).fetch_add(1);\n"
+        "        (m->*f)[0].fetch_add(1);\n"
+        "        (r->*Flusher::kFlush)(1);\n"
+        "        const char *msg = \"prefix \" APP_TAG \" suffix \" PRIu64 \"!\";\n"
+        "        (void)msg;\n"
+        "        emit changed(1);\n"
+        "    }\n"
+        "};\n"
+        "template <typename T>\n"
+        "struct Box {\n"
+        "    Box &operator=(const Box &rhs) { return *this; }\n"
+        "    void assign_and_sort(const Box &rhs, T &x) {\n"
+        "        operator=(rhs);\n"
+        "        x.sort(typename T::Order());\n"
+        "    }\n"
+        "};\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_CPP, "src/widget.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
     PASS();
 }
 
@@ -3478,6 +3512,7 @@ SUITE(parse_coverage) {
     RUN_TEST(cpp_class_explicit_instantiation_parses_issue3233);
     RUN_TEST(cpp_empty_brace_default_argument_parses_issue2482);
     RUN_TEST(cpp_empty_brace_default_keeps_broken_file_issue2482);
+    RUN_TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial);
     RUN_TEST(cpp_nonempty_brace_default_keeps_class_issue2482);
     RUN_TEST(cpp_godot_gdclass_line_stays_flagged_issue3233);
     RUN_TEST(css_named_container_query_parses_issue3234);

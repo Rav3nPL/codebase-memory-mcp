@@ -112,6 +112,8 @@ module.exports = grammar(C, {
     [$.structured_binding_declarator, $._lambda_capture_identifier],
     [$.parameter_list, $.argument_list],
     [$.type_specifier, $.call_expression],
+    [$._declarator, $.call_expression],
+    [$._string, $.concatenated_string],
     [$._declaration_specifiers, $._constructor_specifiers],
     [$._binary_fold_operator, $._fold_operator],
     [$._function_declarator_seq],
@@ -600,7 +602,8 @@ module.exports = grammar(C, {
       alias($.operator_cast_definition, $.function_definition),
       alias($.operator_cast_declaration, $.declaration),
       $.friend_declaration,
-      seq($.access_specifier, ':'),
+      seq($.access_specifier, optional(choice('slots', 'Q_SLOTS')), ':'),
+      seq(choice('signals', 'Q_SIGNALS'), ':'),
       $.alias_declaration,
       $.using_declaration,
       $.type_definition,
@@ -950,6 +953,19 @@ module.exports = grammar(C, {
       $.expansion_statement,
       $.try_statement,
       $.throw_statement,
+      $.qt_emit_statement,
+    ),
+
+    qt_emit_statement: $ => prec.dynamic(-1, seq(
+      choice('emit', 'Q_EMIT'),
+      $.call_expression,
+      ';',
+    )),
+
+    _type_definition_type: $ => seq(
+      repeat($.type_qualifier),
+      field('type', choice($.type_specifier, $.macro_type_specifier)),
+      repeat($.type_qualifier),
     ),
 
     switch_statement: $ => seq(
@@ -1114,10 +1130,15 @@ module.exports = grammar(C, {
     ),
 
     call_expression: ($, original) => prec.dynamic(1, choice(original, seq(
-      field('function', choice($.primitive_type, seq(
-        optional('typename'),
-        $.splice_type_specifier,
-      ))),
+      field('function', choice(
+        $.primitive_type,
+        $.operator_name,
+        seq('typename', alias($.qualified_type_identifier, $.qualified_identifier)),
+        seq(
+          optional('typename'),
+          $.splice_type_specifier,
+        ),
+      )),
       field('arguments', $.argument_list),
     ))),
 
@@ -1155,7 +1176,7 @@ module.exports = grammar(C, {
     field_expression: $ => seq(
       prec(PREC.FIELD, seq(
         field('argument', $.expression),
-        field('operator', choice('.', '.*', '->')),
+        field('operator', choice('.', '.*', '->', '->*')),
       )),
       field('field', choice(
         prec.dynamic(1, $._field_identifier),
@@ -1568,8 +1589,11 @@ module.exports = grammar(C, {
     this: _ => 'this',
 
     concatenated_string: $ => prec.right(seq(
-      choice($.identifier, $.string_literal, $.raw_string_literal),
-      choice($.string_literal, $.raw_string_literal),
+      choice(
+        seq($.identifier, choice($.string_literal, $.raw_string_literal)),
+        seq(choice($.string_literal, $.raw_string_literal), choice($.string_literal, $.raw_string_literal)),
+        seq(choice($.string_literal, $.raw_string_literal), $.identifier, choice($.string_literal, $.raw_string_literal)),
+      ),
       repeat(choice($.identifier, $.string_literal, $.raw_string_literal)),
     )),
 
