@@ -25133,6 +25133,48 @@ TEST(grpc_go_client_carries_its_service_issue953) {
     PASS();
 }
 
+/* C, C++, and CUDA must not use generic_keywords[] — words like `require`
+ * (JS/Ruby/PHP) are valid free-function names (C++20 reserves `requires`, not
+ * `require`), while real C/C++ keywords remain filtered. */
+TEST(cpp_free_function_named_require_not_filtered) {
+    ASSERT_FALSE(cbm_is_keyword("require", CBM_LANG_C));
+    ASSERT_FALSE(cbm_is_keyword("require", CBM_LANG_CPP));
+    ASSERT_FALSE(cbm_is_keyword("require", CBM_LANG_CUDA));
+    ASSERT_FALSE(cbm_is_keyword("from", CBM_LANG_CPP));
+    ASSERT_FALSE(cbm_is_keyword("pass", CBM_LANG_CPP));
+    ASSERT_FALSE(cbm_is_keyword("func", CBM_LANG_CPP));
+    ASSERT_FALSE(cbm_is_keyword("def", CBM_LANG_CPP));
+    ASSERT_FALSE(cbm_is_keyword("fn", CBM_LANG_CPP));
+    ASSERT_FALSE(cbm_is_keyword("import", CBM_LANG_CPP));
+    ASSERT_FALSE(cbm_is_keyword("package", CBM_LANG_CPP));
+
+    ASSERT_TRUE(cbm_is_keyword("sizeof", CBM_LANG_CPP));
+    ASSERT_TRUE(cbm_is_keyword("return", CBM_LANG_C));
+    ASSERT_TRUE(cbm_is_keyword("requires", CBM_LANG_CPP));
+    ASSERT_TRUE(cbm_is_keyword("nullptr", CBM_LANG_CPP));
+    ASSERT_TRUE(cbm_is_keyword("static_cast", CBM_LANG_CPP));
+
+    CBMFileResult *r = extract("int require(int x) { return x; }\n"
+                               "int caller() { return require(42) + (int)sizeof(int); }\n",
+                               CBM_LANG_CPP, "t", "widget.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_TRUE(has_def(r, "Function", "require"));
+    ASSERT_TRUE(has_def(r, "Function", "caller"));
+    ASSERT_TRUE(has_call(r, "require"));
+    ASSERT_FALSE(has_call(r, "sizeof"));
+    ASSERT_FALSE(has_call(r, "return"));
+    cbm_free_result(r);
+
+    r = extract("int require(int x) { return x; }\n"
+                "int caller(void) { return require(42) + (int)sizeof(int); }\n",
+                CBM_LANG_C, "t", "widget.c");
+    ASSERT_NOT_NULL(r);
+    ASSERT_TRUE(has_call(r, "require"));
+    ASSERT_FALSE(has_call(r, "sizeof"));
+    cbm_free_result(r);
+    PASS();
+}
+
 SUITE(extraction) {
     RUN_TEST(grpc_proto_service_carries_its_package_issue953);
     RUN_TEST(grpc_go_client_carries_its_service_issue953);
@@ -25939,6 +25981,7 @@ SUITE(extraction) {
     RUN_TEST(st_body_call_sources_to_its_block);
     RUN_TEST(st_declared_names_bind_while_types_and_initializers_stay_usages);
     RUN_TEST(st_extends_and_implements_collect_every_base);
+    RUN_TEST(cpp_free_function_named_require_not_filtered);
 
     cbm_shutdown();
 }

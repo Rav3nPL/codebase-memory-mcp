@@ -213,6 +213,25 @@ static const char *kotlin_keywords[] = {
     "return", "super", "this",  "throw",     "true", "try",  "typealias", "typeof",
     "val",    "var",   "when",  "while",     NULL};
 
+/* C / C++ / CUDA reserved keywords. Using generic_keywords[] would drop valid
+ * free-function calls such as `require(...)` (C++20 reserves `requires`, not
+ * `require`) and non-C/C++ words like `from`, `pass`, `func`, `def`, `fn`,
+ * `import`, and `package`. */
+static const char *c_cpp_keywords[] = {
+    "if",          "else",         "for",              "while",     "do",       "switch",
+    "case",        "default",      "return",           "break",     "continue", "goto",
+    "sizeof",      "alignof",      "typeof",           "decltype",  "typeid",   "static_cast",
+    "dynamic_cast","const_cast",   "reinterpret_cast", "new",       "delete",   "throw",
+    "try",         "catch",        "noexcept",         "requires",  "co_await", "co_return",
+    "co_yield",    "true",         "false",            "nullptr",   "NULL",     "this",
+    "class",       "struct",       "enum",             "union",     "namespace","using",
+    "typedef",     "template",     "typename",         "const",     "constexpr","consteval",
+    "constinit",   "volatile",     "mutable",          "static",    "extern",   "inline",
+    "virtual",     "explicit",     "friend",           "operator",  "public",   "private",
+    "protected",   "auto",         "void",             "bool",      "char",     "short",
+    "int",         "long",         "float",            "double",    "signed",   "unsigned",
+    "register",    "thread_local", "static_assert",    NULL};
+
 static const char *generic_keywords[] = {
     "true",     "false",     "null",      "nil",    "None",   "undefined", "void",    "if",
     "else",     "for",       "while",     "do",     "switch", "case",      "default", "break",
@@ -728,6 +747,11 @@ bool cbm_is_keyword(const char *name, CBMLanguage lang) {
 
     const char **keywords;
     switch (lang) {
+    case CBM_LANG_C:
+    case CBM_LANG_CPP:
+    case CBM_LANG_CUDA:
+        keywords = c_cpp_keywords;
+        break;
     case CBM_LANG_GO:
         keywords = go_keywords;
         break;
