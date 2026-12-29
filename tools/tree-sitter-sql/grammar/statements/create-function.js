@@ -174,6 +174,10 @@ export default {
       optional(';'),
       alias($._dollar_quoted_string_end_tag, $.dollar_quote),
     ),
+    prec.dynamic(-1, seq(
+      $.keyword_as,
+      alias($._dollar_quoted_string, $.literal),
+    )),
     $._tsql_function_body_statement,
   ),
 

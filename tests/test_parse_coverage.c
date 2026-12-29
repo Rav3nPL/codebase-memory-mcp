@@ -3310,6 +3310,26 @@ TEST(sqlite_pragma_forms_not_flagged_issue2246) {
     PASS();
 }
 
+TEST(pg_do_dollar_block_and_plpgsql_function_not_partial) {
+    const char *src =
+        "DO $$\n"
+        "BEGIN\n"
+        "    IF NOT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'items') THEN\n"
+        "        CREATE TABLE items (id INT PRIMARY KEY);\n"
+        "    END IF;\n"
+        "END $$;\n"
+        "\n"
+        "DO LANGUAGE plpgsql $mig$\n"
+        "BEGIN\n"
+        "    PERFORM 1;\n"
+        "END $mig$;\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/001_init.sql");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
 TEST(sqlite_alter_table_drop_index_still_flagged_issue2246) {
     CBMFileResult *r = do_extract(SQLITE_ALTER_DROP_INDEX, CBM_LANG_SQL, "unique_names.down.sql");
     ASSERT_NOT_NULL(r);
@@ -3520,6 +3540,7 @@ SUITE(parse_coverage) {
     RUN_TEST(sqlite_without_rowid_not_flagged_issue2246);
     RUN_TEST(sqlite_trigger_when_body_and_fts5_not_flagged_issue2246);
     RUN_TEST(sqlite_pragma_forms_not_flagged_issue2246);
+    RUN_TEST(pg_do_dollar_block_and_plpgsql_function_not_partial);
     RUN_TEST(sqlite_alter_table_drop_index_still_flagged_issue2246);
     /* Per-parser first: on the unpatched scanner, the carried-over state the
      * second test leaves behind would hide the first one's defect. */
