@@ -5752,6 +5752,27 @@ TEST(solidity_bare_builtin_rejected_same_module_kept) {
     PASS();
 }
 
+/* Rust primitive type roots (`u64::from`, `u32::from`, `str::from_utf8`) name
+ * built-in types, not values, so they must not bind an unrelated project `from`
+ * via unique_name. */
+TEST(unique_name_rust_primitive_scope_rejected) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *mod = "proj.addr";
+    cbm_registry_add_lang(r, "from", "proj.view.other.from", "Function", CBM_LANG_RUST, false);
+    cbm_registry_add_lang(r, "from_utf8", "proj.codec.from_utf8", "Function", CBM_LANG_RUST, false);
+
+    cbm_resolution_t res =
+        cbm_registry_resolve_call_lang(r, "u64::from", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "u32::from", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "str::from_utf8", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+
+    cbm_registry_free(r);
+    PASS();
+}
+
 SUITE(registry) {
     RUN_TEST(import_reach_ends_at_segments);
     RUN_TEST(python_symbol_scope_len_preserves_file_identity);
@@ -5947,4 +5968,5 @@ SUITE(registry) {
     RUN_TEST(unique_name_cpp_external_and_global_scope_rejected);
     RUN_TEST(call_onto_field_cuda_member_uses_owner);
     RUN_TEST(solidity_bare_builtin_rejected_same_module_kept);
+    RUN_TEST(unique_name_rust_primitive_scope_rejected);
 }

@@ -3825,6 +3825,21 @@ static bool cs_type_keyword_root(const char *dotted) {
     return false;
 }
 
+static bool rust_primitive_type_root(const char *dotted) {
+    static const char *const keywords[] = {
+        "bool", "char", "f32", "f64",  "i128", "i16", "i32",   "i64",   "i8",
+        "isize", "str", "u128", "u16", "u32",  "u64", "u8",    "usize",
+    };
+    const char *dot = strchr(dotted, '.');
+    size_t len = dot ? (size_t)(dot - dotted) : strlen(dotted);
+    for (size_t i = 0; i < sizeof(keywords) / sizeof(keywords[0]); i++) {
+        if (strlen(keywords[i]) == len && strncmp(dotted, keywords[i], len) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* A dotted callee whose FIRST segment starts upper-case names a type — URLSession,
  * Calendar, JSONEncoder. That receiver chain is evidence the bare-name scorers
  * throw away, and throwing it away binds Foundation's URLSession.shared.data to
@@ -3933,7 +3948,8 @@ static bool receiver_chain_admits(const cbm_registry_t *r, const char *callee_na
         return true; /* bare name — no receiver chain to judge */
     }
     bool value_root = (chain[0] < 'A' || chain[0] > 'Z') &&
-                      !(lang == CBM_LANG_CSHARP && cs_type_keyword_root(chain));
+                      !(lang == CBM_LANG_CSHARP && cs_type_keyword_root(chain)) &&
+                      !(lang == CBM_LANG_RUST && rust_primitive_type_root(chain));
     bool external_scope = c_family && lower_scope && !scope_qualified && !value_access &&
                           !candidate_in_caller_file && strchr(chain, '.') != last_dot;
     if (!scope_qualified && value_root && !external_scope) {
