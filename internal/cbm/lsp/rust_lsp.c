@@ -4262,6 +4262,124 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
  * makes. We wrap the args in a block so each comma-separated argument parses
  * as its own statement; the current scope (params/locals) is preserved so
  * typed receivers still resolve. */
+#define CBM_RUST_MACRO_RHS_CAP 64
+
+static void rust_walk_macro_args_tree(RustLSPContext *ctx, TSNode root, char *wrapped,
+                                      uint32_t inner_start, int inner_len, size_t prefix_len) {
+    ctx->macro_expand_depth++;
+    uint32_t rnc = ts_node_child_count(root);
+    for (uint32_t i = 0; i < rnc; i++) {
+        TSNode top = ts_node_child(root, i);
+        if (ts_node_is_null(top) || strcmp(ts_node_type(top), "function_item") != 0)
+            continue;
+        TSNode body = ts_node_child_by_field_name(top, "body", 4);
+        if (ts_node_is_null(body))
+            continue;
+        const char *saved_source = ctx->source;
+        int saved_len = ctx->source_len;
+        bool saved_map_active = ctx->site_map_active;
+        uint32_t saved_map_synthetic_start = ctx->site_map_synthetic_start_byte;
+        uint32_t saved_map_synthetic_end = ctx->site_map_synthetic_end_byte;
+        uint32_t saved_map_original_start = ctx->site_map_original_start_byte;
+
+        uint32_t inner_end = inner_start + (uint32_t)inner_len;
+        uint32_t original_start = 0;
+        uint32_t original_end = 0;
+        bool mapped =
+            rust_map_source_range(ctx, inner_start, inner_end, &original_start, &original_end);
+        ctx->source = wrapped;
+        ctx->source_len = (int)strlen(wrapped);
+        ctx->site_map_active = mapped;
+        if (mapped) {
+            ctx->site_map_synthetic_start_byte = (uint32_t)prefix_len;
+            ctx->site_map_synthetic_end_byte =
+                ctx->site_map_synthetic_start_byte + (uint32_t)inner_len;
+            ctx->site_map_original_start_byte = original_start;
+        }
+        /* The syntactic extractor never produced call nodes for these
+         * macro-hidden expressions, so resolved_calls emitted here have
+         * no CBMCall to pair with. Inject matching synthetic calls. */
+        ctx->inject_syn_calls++;
+        rust_resolve_calls_in_node(ctx, body);
+        ctx->inject_syn_calls--;
+        ctx->source = saved_source;
+        ctx->source_len = saved_len;
+        ctx->site_map_active = saved_map_active;
+        ctx->site_map_synthetic_start_byte = saved_map_synthetic_start;
+        ctx->site_map_synthetic_end_byte = saved_map_synthetic_end;
+        ctx->site_map_original_start_byte = saved_map_original_start;
+    }
+    ctx->macro_expand_depth--;
+}
+
+/* Scan a DSL macro's token text for balanced value expressions after `=>`
+ * (e.g. `t!("k", {"fee" => format_val(x.max_fee())})`) and re-parse each
+ * fragment that parses cleanly. */
+static void rust_resolve_macro_dsl_rhs(RustLSPContext *ctx, TSParser *parser, const char *arg_text,
+                                       int inner_len, uint32_t inner_start, const char *prefix) {
+    size_t prefix_len = strlen(prefix);
+    bool in_str = false;
+    int seen = 0;
+    for (int i = 0; i + 1 < inner_len && seen < CBM_RUST_MACRO_RHS_CAP; i++) {
+        char ch = arg_text[i];
+        if (ch == '"' && (i == 0 || arg_text[i - 1] != '\\')) {
+            in_str = !in_str;
+            continue;
+        }
+        if (in_str || ch != '=' || arg_text[i + 1] != '>')
+            continue;
+        int j = i + 2;
+        while (j < inner_len && (arg_text[j] == ' ' || arg_text[j] == '\t' || arg_text[j] == '\n' ||
+                                 arg_text[j] == '\r'))
+            j++;
+        int start = j;
+        int depth = 0;
+        bool rhs_str = false;
+        while (j < inner_len) {
+            char rc = arg_text[j];
+            if (rc == '"' && (j == start || arg_text[j - 1] != '\\')) {
+                rhs_str = !rhs_str;
+            } else if (!rhs_str) {
+                if (rc == '(' || rc == '[' || rc == '{') {
+                    depth++;
+                } else if (rc == ')' || rc == ']' || rc == '}') {
+                    if (depth == 0)
+                        break;
+                    depth--;
+                } else if (depth == 0 && (rc == ',' || rc == ';')) {
+                    break;
+                }
+            }
+            j++;
+        }
+        int end = j;
+        while (end > start && (arg_text[end - 1] == ' ' || arg_text[end - 1] == '\t' ||
+                               arg_text[end - 1] == '\n' || arg_text[end - 1] == '\r'))
+            end--;
+        if (end > start) {
+            seen++;
+            int frag_len = end - start;
+            char *frag = cbm_arena_strndup(ctx->arena, arg_text + start, (size_t)frag_len);
+            if (!frag)
+                continue;
+            char *wrapped = cbm_arena_sprintf(ctx->arena, "%s%s); }\n", prefix, frag);
+            if (!wrapped)
+                continue;
+            TSTree *rhs_tree =
+                ts_parser_parse_string(parser, NULL, wrapped, (uint32_t)strlen(wrapped));
+            if (rhs_tree) {
+                TSNode rhs_root = ts_tree_root_node(rhs_tree);
+                if (!ts_node_has_error(rhs_root)) {
+                    rust_walk_macro_args_tree(ctx, rhs_root, wrapped, inner_start + (uint32_t)start,
+                                              frag_len, prefix_len);
+                }
+                ts_tree_delete(rhs_tree);
+            }
+        }
+        i = j - 1;
+    }
+}
+
 static void rust_resolve_macro_arg_exprs(RustLSPContext *ctx, TSNode invocation, bool array) {
     if (!ctx || ts_node_is_null(invocation))
         return;
@@ -4310,16 +4428,19 @@ static void rust_resolve_macro_arg_exprs(RustLSPContext *ctx, TSNode invocation,
     /* Wrap the comma-separated arguments in a tuple expression so the whole
      * thing parses as one valid expression (a trailing format-spec arg like
      * `width = w` would otherwise break statement parsing). Calls inside any
-     * element are still walked. */
-    /* `vec![a, b]` and `vec![x; n]` are array forms: wrapped as an array, both parse. */
+     * element are still walked. Bracket-delimited macros (`vec![...]`,
+     * `column![...]`, `stack![...]`) wrap as an array so both list and repeat
+     * forms parse cleanly. */
     static const char macro_arg_prefix[] = "fn __cbm_macro_args() { let _ = (";
     static const char macro_array_prefix[] = "fn __cbm_macro_args() { let _ = [";
-    char *wrapped = array
+    bool use_array = array || at[0] == '[';
+    char *wrapped = use_array
                         ? cbm_arena_sprintf(ctx->arena, "%s%s]; }\n", macro_array_prefix, arg_text)
                         : cbm_arena_sprintf(ctx->arena, "%s%s); }\n", macro_arg_prefix, arg_text);
     if (!wrapped)
         return;
 
+    uint32_t inner_start = ts_node_start_byte(args_tt) + (uint32_t)(inner - at);
     TSParser *parser = ts_parser_new();
     if (!parser)
         return;
@@ -4327,62 +4448,15 @@ static void rust_resolve_macro_arg_exprs(RustLSPContext *ctx, TSNode invocation,
     TSTree *tree = ts_parser_parse_string(parser, NULL, wrapped, (uint32_t)strlen(wrapped));
     if (tree) {
         TSNode root = ts_tree_root_node(tree);
-        /* Bail out if the synthetic source failed to parse cleanly — a
-         * format-string-only arg, named args, or other non-expression token
-         * soup must not produce bogus edges. */
+        /* If the whole token tree parses cleanly, walk it directly. Otherwise,
+         * try bounded RHS fragments after `=>` for DSL macros like
+         * `t!("k", {"fee" => fmt_fn(x.max_fee())})`. */
         if (!ts_node_has_error(root)) {
-            ctx->macro_expand_depth++;
-            uint32_t rnc = ts_node_child_count(root);
-            for (uint32_t i = 0; i < rnc; i++) {
-                TSNode top = ts_node_child(root, i);
-                if (ts_node_is_null(top))
-                    continue;
-                if (strcmp(ts_node_type(top), "function_item") != 0)
-                    continue;
-                TSNode body = ts_node_child_by_field_name(top, "body", 4);
-                if (ts_node_is_null(body))
-                    continue;
-                const char *saved_source = ctx->source;
-                int saved_len = ctx->source_len;
-                bool saved_map_active = ctx->site_map_active;
-                uint32_t saved_map_synthetic_start = ctx->site_map_synthetic_start_byte;
-                uint32_t saved_map_synthetic_end = ctx->site_map_synthetic_end_byte;
-                uint32_t saved_map_original_start = ctx->site_map_original_start_byte;
-
-                /* `arg_text` is a byte-for-byte copy of the token tree's inner
-                 * text. Translate that inner range through any enclosing
-                 * built-in-macro map before switching to the synthetic wrapper.
-                 * If the current source is macro_rules!-generated, no faithful
-                 * original occurrence exists and the new map stays disabled. */
-                uint32_t inner_start = ts_node_start_byte(args_tt) + (uint32_t)(inner - at);
-                uint32_t inner_end = inner_start + (uint32_t)inner_len;
-                uint32_t original_start = 0;
-                uint32_t original_end = 0;
-                bool mapped = rust_map_source_range(ctx, inner_start, inner_end, &original_start,
-                                                    &original_end);
-                ctx->source = wrapped;
-                ctx->source_len = (int)strlen(wrapped);
-                ctx->site_map_active = mapped;
-                if (mapped) {
-                    ctx->site_map_synthetic_start_byte = (uint32_t)strlen(macro_arg_prefix);
-                    ctx->site_map_synthetic_end_byte =
-                        ctx->site_map_synthetic_start_byte + (uint32_t)inner_len;
-                    ctx->site_map_original_start_byte = original_start;
-                }
-                /* The syntactic extractor never produced call nodes for these
-                 * macro-hidden expressions, so resolved_calls emitted here have
-                 * no CBMCall to pair with. Inject matching synthetic calls. */
-                ctx->inject_syn_calls++;
-                rust_resolve_calls_in_node(ctx, body);
-                ctx->inject_syn_calls--;
-                ctx->source = saved_source;
-                ctx->source_len = saved_len;
-                ctx->site_map_active = saved_map_active;
-                ctx->site_map_synthetic_start_byte = saved_map_synthetic_start;
-                ctx->site_map_synthetic_end_byte = saved_map_synthetic_end;
-                ctx->site_map_original_start_byte = saved_map_original_start;
-            }
-            ctx->macro_expand_depth--;
+            rust_walk_macro_args_tree(ctx, root, wrapped, inner_start, inner_len,
+                                      strlen(macro_arg_prefix));
+        } else {
+            rust_resolve_macro_dsl_rhs(ctx, parser, arg_text, inner_len, inner_start,
+                                       macro_arg_prefix);
         }
         ts_tree_delete(tree);
     }
@@ -5699,24 +5773,11 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
                     /* For known std macros emit a synthetic call under their
                      * canonical paths so trace tools can see the dependency. */
                     const char *path = NULL;
-                    /* Macros whose arguments are ordinary Rust expressions — their
-                     * call sites are lost to tree-sitter's macro tokenisation, so
-                     * re-parse the args to recover calls like `format!("{}",
-                     * d.label())`. */
-                    bool expr_arg_macro =
-                        strcmp(mname, "println") == 0 || strcmp(mname, "eprintln") == 0 ||
-                        strcmp(mname, "print") == 0 || strcmp(mname, "eprint") == 0 ||
-                        strcmp(mname, "format") == 0 || strcmp(mname, "write") == 0 ||
-                        strcmp(mname, "writeln") == 0 || strcmp(mname, "panic") == 0 ||
-                        strcmp(mname, "assert") == 0 || strcmp(mname, "assert_eq") == 0 ||
-                        strcmp(mname, "assert_ne") == 0 || strcmp(mname, "debug_assert") == 0 ||
-                        strcmp(mname, "debug_assert_eq") == 0 ||
-                        strcmp(mname, "debug_assert_ne") == 0 || strcmp(mname, "dbg") == 0;
-                    if (expr_arg_macro) {
-                        rust_resolve_macro_arg_exprs(ctx, node, false);
-                    } else if (strcmp(mname, "vec") == 0) {
-                        rust_resolve_macro_arg_exprs(ctx, node, true);
-                    }
+                    /* Re-parse macro arguments as Rust expressions for any
+                     * invocation without an in-file macro_rules! definition —
+                     * covers std macros as well as external/proc/DSL macros
+                     * whose calls are hidden inside tree-sitter's token_tree. */
+                    rust_resolve_macro_arg_exprs(ctx, node, strcmp(mname, "vec") == 0);
                     if (strcmp(mname, "println") == 0 || strcmp(mname, "eprintln") == 0 ||
                         strcmp(mname, "print") == 0 || strcmp(mname, "eprint") == 0 ||
                         strcmp(mname, "format") == 0 || strcmp(mname, "write") == 0 ||
