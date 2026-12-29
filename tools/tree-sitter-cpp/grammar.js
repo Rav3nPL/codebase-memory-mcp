@@ -113,6 +113,7 @@ module.exports = grammar(C, {
     [$.parameter_list, $.argument_list],
     [$.type_specifier, $.call_expression],
     [$._declarator, $.call_expression],
+    [$._declarator, $.type_specifier, $.expression, $.c_loop_macro_statement],
     [$._string, $.concatenated_string],
     [$._declaration_specifiers, $._constructor_specifiers],
     [$._binary_fold_operator, $._fold_operator],
@@ -178,6 +179,7 @@ module.exports = grammar(C, {
       alias($.preproc_if_in_block, $.preproc_if),
       alias($.preproc_ifdef_in_block, $.preproc_ifdef),
       alias($.constructor_or_destructor_definition, $.function_definition),
+      $.c_loop_macro_statement,
       alias($.operator_cast_definition, $.function_definition),
       alias($.operator_cast_declaration, $.declaration),
     ),
@@ -960,6 +962,16 @@ module.exports = grammar(C, {
       choice('emit', 'Q_EMIT'),
       $.call_expression,
       ';',
+    )),
+
+    c_loop_macro_statement: $ => prec.dynamic(-2, seq(
+      field('macro', $.identifier),
+      '(',
+      $.expression,
+      ',',
+      commaSep1($.expression),
+      ')',
+      $.compound_statement,
     )),
 
     _type_definition_type: $ => seq(

@@ -1935,6 +1935,10 @@ TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial) {
         "    void assign_and_sort(const Box &rhs, T &x) {\n"
         "        operator=(rhs);\n"
         "        x.sort(typename T::Order());\n"
+        "        void *elem = nullptr;\n"
+        "        FOREACH_ITEM(elem, x.get()) {\n"
+        "            (void)elem;\n"
+        "        }\n"
         "    }\n"
         "};\n";
     CBMFileResult *r = do_extract(src, CBM_LANG_CPP, "src/widget.cpp");
