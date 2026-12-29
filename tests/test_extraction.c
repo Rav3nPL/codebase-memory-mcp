@@ -14476,6 +14476,30 @@ TEST(complexity_delegation_receivers_not_recursive_issue876) {
     PASS();
 }
 
+/* C++ comparison operators emit synthetic candidate calls with
+ * requires_lsp_resolution=true; they must NOT be flagged as self_recursive or
+ * unguarded_recursion. */
+TEST(complexity_cpp_operator_not_self_recursive) {
+    CBMFileResult *r = extract("struct Box {\n"
+                               "    int a;\n"
+                               "    bool operator<(const Box& o) const { return a < o.a; }\n"
+                               "    bool operator>(const Box& o) const { return a > o.a; }\n"
+                               "};\n",
+                               CBM_LANG_CPP, "t", "box.hpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    const CBMDefinition *op_lt = find_def(r, "operator<");
+    const CBMDefinition *op_gt = find_def(r, "operator>");
+    ASSERT_NOT_NULL(op_lt);
+    ASSERT_NOT_NULL(op_gt);
+    ASSERT_FALSE(op_lt->is_recursive);
+    ASSERT_FALSE(op_lt->unguarded_recursion);
+    ASSERT_FALSE(op_gt->is_recursive);
+    ASSERT_FALSE(op_gt->unguarded_recursion);
+    cbm_free_result(r);
+    PASS();
+}
+
 /* Deep chained member access + parameter count structure smells. */
 TEST(complexity_access_depth_and_params) {
     CBMFileResult *r = extract("package p\n"
@@ -25695,6 +25719,7 @@ SUITE(extraction) {
     RUN_TEST(complexity_chained_receiver_not_self);
     RUN_TEST(complexity_go_method_receiver_self_recursion);
     RUN_TEST(complexity_delegation_receivers_not_recursive_issue876);
+    RUN_TEST(complexity_cpp_operator_not_self_recursive);
     RUN_TEST(complexity_access_depth_and_params);
     RUN_TEST(walk_defs_wide_file_extracts_every_definition);
     RUN_TEST(complexity_wide_body_exceeds_old_stack_cap);

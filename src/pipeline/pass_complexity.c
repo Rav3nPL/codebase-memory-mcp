@@ -281,10 +281,106 @@ static int tld_dfs(tld_ctx_t *cx, int64_t id, int depth) {
     return cx->tld[id];
 }
 
+/* Iterative Tarjan SCC pass over the CSR CALLS graph. Marks every node in an
+ * SCC of size > 1 (mutual-recursion cycle) and every self-edge as recursive,
+ * preserving any existing self_recursive seeds. Avoids C stack recursion. */
+static bool tld_mark_sccs(tld_graph_t *g) {
+    size_t sz = (size_t)g->maxid + 1;
+    int *disc = cbm_calloc(CBM_MEM_CLASS_OTHER, sz * sizeof(*disc));
+    int *low = cbm_calloc(CBM_MEM_CLASS_OTHER, sz * sizeof(*low));
+    bool *on_stack = cbm_calloc(CBM_MEM_CLASS_OTHER, sz * sizeof(*on_stack));
+    int64_t *tstack = cbm_calloc(CBM_MEM_CLASS_OTHER, sz * sizeof(*tstack));
+    int64_t *dfs_node = cbm_calloc(CBM_MEM_CLASS_OTHER, sz * sizeof(*dfs_node));
+    int *dfs_edge = cbm_calloc(CBM_MEM_CLASS_OTHER, sz * sizeof(*dfs_edge));
+    if (!disc || !low || !on_stack || !tstack || !dfs_node || !dfs_edge) {
+        cbm_free(CBM_MEM_CLASS_OTHER, disc);
+        cbm_free(CBM_MEM_CLASS_OTHER, low);
+        cbm_free(CBM_MEM_CLASS_OTHER, on_stack);
+        cbm_free(CBM_MEM_CLASS_OTHER, tstack);
+        cbm_free(CBM_MEM_CLASS_OTHER, dfs_node);
+        cbm_free(CBM_MEM_CLASS_OTHER, dfs_edge);
+        return false;
+    }
+
+    int timer = 1;
+    int64_t ttop = 0;
+    int64_t dtop = 0;
+
+    for (int64_t s = 1; s <= g->maxid; s++) {
+        if (!g->present[s] || disc[s] != 0) {
+            continue;
+        }
+        disc[s] = low[s] = timer++;
+        tstack[ttop++] = s;
+        on_stack[s] = true;
+        dfs_node[dtop] = s;
+        dfs_edge[dtop] = g->first[s];
+        dtop++;
+
+        while (dtop > 0) {
+            int64_t u = dfs_node[dtop - 1];
+            int ei = dfs_edge[dtop - 1];
+            if (ei < g->first[u + 1]) {
+                dfs_edge[dtop - 1] = ei + 1;
+                int64_t v = g->callee[ei];
+                if (v < 1 || v > g->maxid || !g->present[v]) {
+                    continue;
+                }
+                if (v == u) {
+                    g->recursive[u] = true; /* direct self-recursion */
+                    continue;
+                }
+                if (disc[v] == 0) {
+                    disc[v] = low[v] = timer++;
+                    tstack[ttop++] = v;
+                    on_stack[v] = true;
+                    dfs_node[dtop] = v;
+                    dfs_edge[dtop] = g->first[v];
+                    dtop++;
+                } else if (on_stack[v] && disc[v] < low[u]) {
+                    low[u] = disc[v];
+                }
+            } else {
+                dtop--;
+                if (low[u] == disc[u]) {
+                    int64_t start = ttop;
+                    int64_t w;
+                    do {
+                        w = tstack[--ttop];
+                        on_stack[w] = false;
+                    } while (w != u);
+                    if (start - ttop > 1) {
+                        for (int64_t k = ttop; k < start; k++) {
+                            g->recursive[tstack[k]] = true;
+                        }
+                    }
+                }
+                if (dtop > 0) {
+                    int64_t p = dfs_node[dtop - 1];
+                    if (low[u] < low[p]) {
+                        low[p] = low[u];
+                    }
+                }
+            }
+        }
+    }
+
+    cbm_free(CBM_MEM_CLASS_OTHER, disc);
+    cbm_free(CBM_MEM_CLASS_OTHER, low);
+    cbm_free(CBM_MEM_CLASS_OTHER, on_stack);
+    cbm_free(CBM_MEM_CLASS_OTHER, tstack);
+    cbm_free(CBM_MEM_CLASS_OTHER, dfs_node);
+    cbm_free(CBM_MEM_CLASS_OTHER, dfs_edge);
+    return true;
+}
+
 /* Runs the traversal from every seed in canonical order; *tld_out[id] and
  * g->recursive[id] then hold each seed's result. */
 static bool tld_run(tld_graph_t *g, int **tld_out) {
     size_t sz = (size_t)g->maxid + 1;
+    if (!tld_mark_sccs(g)) {
+        return false;
+    }
     tld_ctx_t cx = {.g = g, .callee_cap = g->edge_count};
     cx.tld = cbm_calloc(CBM_MEM_CLASS_OTHER, sz * sizeof(*cx.tld));
     cx.state = cbm_calloc(CBM_MEM_CLASS_OTHER, sz * sizeof(*cx.state));

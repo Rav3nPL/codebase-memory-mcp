@@ -53505,6 +53505,62 @@ TEST(pipeline_complexity_transitive_loop_depth) {
     PASS();
 }
 
+/* Every member of a multi-node mutual-recursion cycle (SCC size > 1) must be
+ * flagged recursive:true; a non-cycle node must remain recursive:false. */
+TEST(pipeline_complexity_mutual_recursion_scc) {
+    char tmpdir[256];
+    snprintf(tmpdir, sizeof(tmpdir), "/tmp/cbm_scc_XXXXXX");
+    if (!cbm_mkdtemp(tmpdir))
+        FAIL("tmpdir");
+
+    write_temp_file(tmpdir, "cycle.go",
+                    "package p\n\n"
+                    "func alpha() { beta() }\n"
+                    "func beta() { gamma() }\n"
+                    "func gamma() { alpha() }\n"
+                    "func leaf() {}\n");
+
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/scc.db", tmpdir);
+
+    cbm_pipeline_t *p = cbm_pipeline_new(tmpdir, db_path, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+
+    cbm_store_t *s = cbm_store_open_path(db_path);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+
+    cbm_node_t *funcs = NULL;
+    int func_count = 0;
+    ASSERT_EQ(cbm_store_find_nodes_by_label(s, project, "Function", &funcs, &func_count),
+              CBM_STORE_OK);
+    ASSERT_GT(func_count, 0);
+
+    const cbm_node_t *alpha = find_node_named(funcs, func_count, "alpha");
+    const cbm_node_t *beta = find_node_named(funcs, func_count, "beta");
+    const cbm_node_t *gamma = find_node_named(funcs, func_count, "gamma");
+    const cbm_node_t *leaf = find_node_named(funcs, func_count, "leaf");
+    ASSERT_NOT_NULL(alpha);
+    ASSERT_NOT_NULL(beta);
+    ASSERT_NOT_NULL(gamma);
+    ASSERT_NOT_NULL(leaf);
+    ASSERT_NOT_NULL(alpha->properties_json);
+    ASSERT_NOT_NULL(beta->properties_json);
+    ASSERT_NOT_NULL(gamma->properties_json);
+    ASSERT_NOT_NULL(leaf->properties_json);
+    ASSERT_TRUE(strstr(alpha->properties_json, "\"recursive\":true") != NULL);
+    ASSERT_TRUE(strstr(beta->properties_json, "\"recursive\":true") != NULL);
+    ASSERT_TRUE(strstr(gamma->properties_json, "\"recursive\":true") != NULL);
+    ASSERT_TRUE(strstr(leaf->properties_json, "\"recursive\":false") != NULL);
+
+    cbm_store_free_nodes(funcs, func_count);
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    th_rmtree(tmpdir);
+    PASS();
+}
+
 /* Regression for #334: the plausibility gate compares committed (extracted)
  * node count against persisted rows. committed_nodes must be captured BEFORE
  * cbm_gbuf_dump_to_sqlite frees the gbuf node index — otherwise it reads 0 and
@@ -60598,6 +60654,7 @@ SUITE(pipeline) {
     RUN_TEST(pipeline_edge_props_valid_json);
     /* Complexity propagation pass (Tier B) */
     RUN_TEST(pipeline_complexity_transitive_loop_depth);
+    RUN_TEST(pipeline_complexity_mutual_recursion_scc);
     /* Calls pass */
     RUN_TEST(pipeline_calls_resolution);
     RUN_TEST(pipeline_nix_scoped_binding_calls_resolve);
