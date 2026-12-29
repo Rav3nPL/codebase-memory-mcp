@@ -507,6 +507,12 @@ const char **cbm_props_with_pair(CBMArena *a, const char **props, const char *ke
 #define CBM_PROP_OCAML_REC "rec"
 #define CBM_OCAML_REC_TRUE "true"
 
+/* C++/CUDA: a method declared with `virtual`, `override`, or `final`; set to
+ * "true" in its node's properties, absent otherwise. Used by
+ * cbm_pipeline_override_explicit to skip non-virtual CRTP method matches. */
+#define CBM_PROP_CPP_VIRTUAL "cpp_virtual"
+#define CBM_CPP_VIRTUAL_TRUE "true"
+
 /* VB6: what a member can take, read by the call fit check
  * (cbm_registry_resolve_vb6_call): a Property with no index that holds a
  * scalar value ("property": `Property Get Left() As Single`), any other

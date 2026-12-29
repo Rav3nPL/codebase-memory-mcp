@@ -37285,6 +37285,87 @@ TEST(override_python_through_intermediate_class) {
     PASS();
 }
 
+TEST(override_cpp_crtp_non_virtual_skipped) {
+    /* Non-virtual CRTP methods share names across inheritance without overriding. */
+    const char *cpp = "template <typename D>\n"
+                      "struct BaseLink {\n"
+                      "    void send_now() {}\n"
+                      "};\n\n"
+                      "struct ImplLink : BaseLink<ImplLink> {\n"
+                      "    void send_now() {}\n"
+                      "};\n";
+    if (setup_usages_repo("links.hpp", cpp, NULL, NULL) != 0) {
+        FAIL("failed to create temp dir");
+    }
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/test_cpp_crtp.db", g_usages_tmpdir);
+    cbm_pipeline_t *p = cbm_pipeline_new(g_usages_tmpdir, db_path, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    cbm_store_t *s = cbm_store_open_path(db_path);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+
+    int crtp = count_override_edges(s, project, "ImplLink.send_now", ".BaseLink.send_now");
+    int all = count_override_edges(s, project, "", "");
+
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    teardown_usages_repo();
+
+    ASSERT_EQ(crtp, 0);
+    ASSERT_EQ(all, 0);
+    PASS();
+}
+
+TEST(override_cpp_virtual_emits_edge) {
+    /* Virtual C++ methods emit OVERRIDE for explicit override, final,
+     * implicit override, and inherited virtual grandparent chains. */
+    const char *cpp = "struct VirtBase {\n"
+                      "    virtual void send_now() {}\n"
+                      "};\n\n"
+                      "struct VirtImpl : VirtBase {\n"
+                      "    void send_now() override {}\n"
+                      "};\n\n"
+                      "struct VirtMid : VirtBase {\n"
+                      "    void send_now() {}\n"
+                      "};\n\n"
+                      "struct VirtLeaf : VirtMid {\n"
+                      "    void send_now() {}\n"
+                      "};\n\n"
+                      "struct VirtFinal : VirtBase {\n"
+                      "    void send_now() final {}\n"
+                      "};\n";
+    if (setup_usages_repo("virt.hpp", cpp, NULL, NULL) != 0) {
+        FAIL("failed to create temp dir");
+    }
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/test_cpp_virt.db", g_usages_tmpdir);
+    cbm_pipeline_t *p = cbm_pipeline_new(g_usages_tmpdir, db_path, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    cbm_store_t *s = cbm_store_open_path(db_path);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+
+    int impl_ovr = count_override_edges(s, project, "VirtImpl.send_now", ".VirtBase.send_now");
+    int mid_impl = count_override_edges(s, project, "VirtMid.send_now", ".VirtBase.send_now");
+    int leaf_grand = count_override_edges(s, project, "VirtLeaf.send_now", ".VirtMid.send_now");
+    int final_ovr = count_override_edges(s, project, "VirtFinal.send_now", ".VirtBase.send_now");
+    int all = count_override_edges(s, project, "", "");
+
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    teardown_usages_repo();
+
+    ASSERT_EQ(impl_ovr, 1);
+    ASSERT_EQ(mid_impl, 1);
+    ASSERT_EQ(leaf_grand, 1);
+    ASSERT_EQ(final_ovr, 1);
+    ASSERT_EQ(all, 4);
+    PASS();
+}
+
 TEST(usages_creates_edges) {
     /* Port of TestPassUsagesCreatesEdges.
      * Go source with callback reference → USAGE edge. */
@@ -60992,6 +61073,8 @@ SUITE(pipeline_b) {
     /* Usages pass (full pipeline integration) */
     RUN_TEST(override_explicit_walks_to_nearest_declaring_ancestor);
     RUN_TEST(override_python_through_intermediate_class);
+    RUN_TEST(override_cpp_crtp_non_virtual_skipped);
+    RUN_TEST(override_cpp_virtual_emits_edge);
     RUN_TEST(python_crossfile_typed_field_calls_issue1277);
     RUN_TEST(python_crossfile_typed_field_calls_issue1277_parallel);
     RUN_TEST(python_type_checking_typed_field_issue1277);

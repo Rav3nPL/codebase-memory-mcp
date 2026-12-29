@@ -237,6 +237,45 @@ static void extract_class_variables(CBMExtractCtx *ctx, TSNode class_node, const
                                     const CBMLangSpec *spec, int fields_from);
 static void fence_fields_named_like_methods(CBMExtractCtx *ctx, int methods_from, int fields_from);
 static void extract_rust_impl(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec *spec);
+static bool cpp_virtual_specifier_matches(TSNode node, const char *source) {
+    if (strcmp(ts_node_type(node), "virtual_specifier") != 0) {
+        return false;
+    }
+    uint32_t s = ts_node_start_byte(node);
+    uint32_t e = ts_node_end_byte(node);
+    enum { OVR_LEN = 8, FINAL_LEN = 5 };
+    return (e - s == OVR_LEN && memcmp(source + s, "override", OVR_LEN) == 0) ||
+           (e - s == FINAL_LEN && memcmp(source + s, "final", FINAL_LEN) == 0);
+}
+
+/* True when a C++/CUDA method node carries `virtual`, `override`, or `final`. */
+static bool cpp_method_is_virtual(TSNode node, const char *source) {
+    enum { CPP_VIRT_DECL_DEPTH = 8 };
+    uint32_t nc = ts_node_child_count(node);
+    for (uint32_t i = 0; i < nc; i++) {
+        TSNode ch = ts_node_child(node, i);
+        const char *k = ts_node_type(ch);
+        if (strcmp(k, "virtual") == 0 || strcmp(k, "virtual_function_specifier") == 0 ||
+            cpp_virtual_specifier_matches(ch, source)) {
+            return true;
+        }
+    }
+    TSNode decl = ts_node_child_by_field_name(node, TS_FIELD("declarator"));
+    for (int depth = 0; depth < CPP_VIRT_DECL_DEPTH && !ts_node_is_null(decl); depth++) {
+        if (strcmp(ts_node_type(decl), "function_declarator") == 0) {
+            uint32_t dc = ts_node_child_count(decl);
+            for (uint32_t i = 0; i < dc; i++) {
+                if (cpp_virtual_specifier_matches(ts_node_child(decl, i), source)) {
+                    return true;
+                }
+            }
+            break;
+        }
+        decl = ts_node_child_by_field_name(decl, TS_FIELD("declarator"));
+    }
+    return false;
+}
+
 static void extract_class_methods(CBMExtractCtx *ctx, TSNode class_node, const char *class_qn,
                                   const CBMLangSpec *spec);
 static void extract_class_fields(CBMExtractCtx *ctx, TSNode class_node, const char *class_qn,
@@ -12906,6 +12945,11 @@ static void push_method_def_named(CBMExtractCtx *ctx, TSNode child, TSNode class
     }
     if (ctx->language == CBM_LANG_KOTLIN) {
         def.is_override = cbm_kotlin_decl_is_override(child, ctx->source);
+    }
+    if ((ctx->language == CBM_LANG_CPP || ctx->language == CBM_LANG_CUDA) &&
+        cpp_method_is_virtual(child, ctx->source)) {
+        def.extra_props =
+            cbm_props_with_pair(a, def.extra_props, CBM_PROP_CPP_VIRTUAL, CBM_CPP_VIRTUAL_TRUE);
     }
     if (ctx->language == CBM_LANG_JAVASCRIPT || ctx->language == CBM_LANG_TYPESCRIPT ||
         ctx->language == CBM_LANG_TSX) {
