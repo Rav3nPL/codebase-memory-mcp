@@ -5189,8 +5189,11 @@ static void c_resolve_calls_in_node_inner(CLSPContext *ctx, TSNode node) {
                         goto recurse;
                     }
 
-                    // Check if it's a variable with callable type
+                    // Check if it's a variable (or member field) with callable type
                     const CBMType *var_type = cbm_scope_lookup(ctx->current_scope, name);
+                    if (cbm_type_is_unknown(var_type) && ctx->enclosing_class_qn) {
+                        var_type = c_lookup_field_type(ctx, ctx->enclosing_class_qn, name, 0);
+                    }
                     if (!cbm_type_is_unknown(var_type)) {
                         if (var_type->kind == CBM_TYPE_FUNC) {
                             // Function type variable without tracked target — can't resolve

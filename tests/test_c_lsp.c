@@ -930,6 +930,42 @@ TEST(clsp_functor) {
     PASS();
 }
 
+TEST(clsp_functor_member_field) {
+    CBMFileResult *r = extract_cpp("\n"
+                                   "struct Sink {\n"
+                                   "    void operator()(int x) {}\n"
+                                   "};\n"
+                                   "struct Worker {\n"
+                                   "    Sink sink_;\n"
+                                   "    void run() { sink_(42); }\n"
+                                   "};\n"
+                                   "");
+    ASSERT_NOT_NULL(r);
+    int idx = find_resolved(r, "Worker.run", "Sink.operator()");
+    ASSERT_GTE(idx, 0);
+    ASSERT_STR_EQ(r->resolved_calls.items[idx].strategy, "lsp_operator");
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(clsp_functor_ref_member_field) {
+    CBMFileResult *r = extract_cpp("\n"
+                                   "struct Sink {\n"
+                                   "    void operator()(int x) {}\n"
+                                   "};\n"
+                                   "struct Worker {\n"
+                                   "    Sink &sink_ref_;\n"
+                                   "    void run_ref() { sink_ref_(7); }\n"
+                                   "};\n"
+                                   "");
+    ASSERT_NOT_NULL(r);
+    int idx = find_resolved(r, "Worker.run_ref", "Sink.operator()");
+    ASSERT_GTE(idx, 0);
+    ASSERT_STR_EQ(r->resolved_calls.items[idx].strategy, "lsp_operator");
+    cbm_free_result(r);
+    PASS();
+}
+
 TEST(clsp_copy_constructor) {
     CBMFileResult *r = extract_cpp("\n"
                                    "class Foo {\n"
@@ -17796,6 +17832,8 @@ SUITE(c_lsp_b) {
     RUN_TEST(clsp_operator_binary);
     RUN_TEST(clsp_operator_unary);
     RUN_TEST(clsp_functor);
+    RUN_TEST(clsp_functor_member_field);
+    RUN_TEST(clsp_functor_ref_member_field);
     RUN_TEST(clsp_copy_constructor);
     RUN_TEST(clsp_delete_destructor);
     RUN_TEST(clsp_range_for);
