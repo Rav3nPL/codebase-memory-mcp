@@ -63,6 +63,20 @@ export default {
   _on_conflict: $ => seq(
     $.keyword_on,
     $.keyword_conflict,
+    // cbm fork: optional PostgreSQL conflict target
+    optional(
+      choice(
+        seq(
+          alias($._column_list, $.list),
+          optional($.where),
+        ),
+        seq(
+          $.keyword_on,
+          $.keyword_constraint,
+          $.identifier,
+        ),
+      ),
+    ),
     seq(
       $.keyword_do,
       choice(

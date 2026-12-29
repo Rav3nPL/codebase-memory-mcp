@@ -58,7 +58,12 @@ export default {
           $.select_expression,
         ),
       ),
-      optional($.from),
+      optional(
+        choice(
+          $.from,
+          $.where, // cbm fork: allow SELECT ... WHERE without FROM
+        ),
+      ),
     ),
   ),
 

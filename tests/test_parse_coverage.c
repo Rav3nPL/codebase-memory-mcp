@@ -3330,6 +3330,48 @@ TEST(pg_do_dollar_block_and_plpgsql_function_not_partial) {
     PASS();
 }
 
+TEST(pg_create_function_plpgsql_dollar_body_not_partial) {
+    const char *src =
+        "CREATE OR REPLACE FUNCTION guard_fn()\n"
+        "RETURNS trigger\n"
+        "AS $$\n"
+        "BEGIN\n"
+        "    RAISE EXCEPTION 'immutable';\n"
+        "END;\n"
+        "$$ LANGUAGE plpgsql;\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/002_guard.sql");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(pg_insert_on_conflict_targets_not_partial) {
+    const char *src =
+        "INSERT INTO users (email) VALUES ('a@b.c') ON CONFLICT (email) DO NOTHING;\n"
+        "INSERT INTO users (email) VALUES ('x@y.z') ON CONFLICT DO NOTHING;\n"
+        "INSERT INTO users (email, active) VALUES ('c@d.e', true)\n"
+        "    ON CONFLICT (email) WHERE active DO UPDATE SET active = EXCLUDED.active;\n"
+        "INSERT INTO users (email) VALUES ('f@g.h') ON CONFLICT ON CONSTRAINT uq_users_email DO NOTHING;\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/003_upsert.sql");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(pg_insert_select_where_without_from_not_partial) {
+    const char *src =
+        "INSERT INTO boards (name, owner_id)\n"
+        "SELECT 'main', 1 WHERE NOT EXISTS (SELECT 1 FROM boards);\n"
+        "SELECT name FROM boards WHERE owner_id = 1;\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_SQL, "db/migrations/004_seed.sql");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
 TEST(sqlite_alter_table_drop_index_still_flagged_issue2246) {
     CBMFileResult *r = do_extract(SQLITE_ALTER_DROP_INDEX, CBM_LANG_SQL, "unique_names.down.sql");
     ASSERT_NOT_NULL(r);
@@ -3541,6 +3583,9 @@ SUITE(parse_coverage) {
     RUN_TEST(sqlite_trigger_when_body_and_fts5_not_flagged_issue2246);
     RUN_TEST(sqlite_pragma_forms_not_flagged_issue2246);
     RUN_TEST(pg_do_dollar_block_and_plpgsql_function_not_partial);
+    RUN_TEST(pg_create_function_plpgsql_dollar_body_not_partial);
+    RUN_TEST(pg_insert_on_conflict_targets_not_partial);
+    RUN_TEST(pg_insert_select_where_without_from_not_partial);
     RUN_TEST(sqlite_alter_table_drop_index_still_flagged_issue2246);
     /* Per-parser first: on the unpatched scanner, the carried-over state the
      * second test leaves behind would hide the first one's defect. */
