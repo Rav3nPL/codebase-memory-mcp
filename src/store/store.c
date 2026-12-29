@@ -7231,6 +7231,20 @@ int cbm_extract_like_hints(const char *pattern, char **out, int max_out) {
     while (pattern[i]) {
         char ch = pattern[i];
         if (in_class) {
+            /* POSIX ERE: skip nested [:class:], [.coll.], [=equiv=] so their
+             * closing ']' does not prematurely terminate the outer [...]. */
+            if (ch == '[' &&
+                (pattern[i + 1] == ':' || pattern[i + 1] == '.' || pattern[i + 1] == '=')) {
+                char delim = pattern[i + 1];
+                i += 2;
+                while (pattern[i] && !(pattern[i] == delim && pattern[i + 1] == ']')) {
+                    i++;
+                }
+                if (pattern[i]) {
+                    i += 2;
+                }
+                continue;
+            }
             /* POSIX ERE: '\' is literal inside [...], only ']' closes it */
             if (ch == ']') {
                 in_class = false;
