@@ -2054,6 +2054,16 @@ int64_t cbm_gbuf_upsert_node(cbm_gbuf_t *gb, const char *label, const char *name
     return id;
 }
 
+void cbm_gbuf_set_node_end_line(cbm_gbuf_t *gb, const char *qn, int end_line) {
+    if (!gb || !qn || end_line < 0) {
+        return;
+    }
+    cbm_gbuf_node_t *node = (cbm_gbuf_node_t *)cbm_ht_get(gb->node_by_qn, qn);
+    if (node) {
+        node->end_line = end_line;
+    }
+}
+
 int cbm_gbuf_node_set_properties_json(cbm_gbuf_t *gb, cbm_gbuf_node_t *node, const char *json) {
     if (!node) {
         return GB_ERR;

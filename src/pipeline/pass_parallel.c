@@ -727,6 +727,7 @@ typedef struct {
     _Atomic int spill_unavailable; /* store could not open: never retry */
 
     cbm_pkg_entries_t *pkg_entries; /* per-worker manifest arrays (separate allocation) */
+    int *file_line_counts;          /* per-file line counts written once by owning worker */
 
     bool retain_sources;              /* copy source into result->arena for cross-file LSP */
     size_t retain_total_budget_bytes; /* project-wide retention cap (peak-RSS bound) */
@@ -1381,6 +1382,9 @@ static void extract_worker(int worker_id, void *ctx_ptr) {
         /* Export XML uses the same cache slot as every physical file, so its
          * generated classes are composed before entering the common registry
          * and resolution lifecycle. */
+        if (ec->file_line_counts) {
+            ec->file_line_counts[file_idx] = cbm_count_source_lines(source, source_len);
+        }
         CBMIncludeScope include_scope = cbm_pipeline_include_scope(ec->pctx);
         CBMFileResult *result =
             cbm_pipeline_test_force_extract_null(ec->pctx, fi->language) ? NULL
@@ -1689,6 +1693,7 @@ int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *file
     /* Per-worker skip lists (separate allocation; merged into the pipeline in the
      * sequential merge loop below). */
     pp_err_list_t *err_lists = calloc((size_t)worker_count, sizeof(pp_err_list_t));
+    int *file_line_counts = calloc((size_t)file_count, sizeof(int));
 
     /* ObjectScript macro table (NULL when no .inc include files present). */
     CBMMacroTable *pp_macro_table =
@@ -1708,6 +1713,7 @@ int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *file
         .pctx = ctx,
         .slot_state = NULL,
         .pkg_entries = pkg_entries,
+        .file_line_counts = file_line_counts,
         .err_lists = err_lists,
         .retain_sources = resolved_opts.retain_sources,
         .retain_total_budget_bytes = resolved_opts.retain_total_budget_bytes,
@@ -1778,6 +1784,20 @@ int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *file
         }
     }
     CBM_PROF_END_N("parallel_extract", "4_merge_gbufs_seq", t_merge, total_nodes);
+
+    if (file_line_counts) {
+        for (int i = 0; i < file_count; i++) {
+            if (file_line_counts[i] > 0 && files[i].rel_path) {
+                char *file_qn =
+                    cbm_pipeline_fqn_compute(ctx->project_name, files[i].rel_path, "__file__");
+                if (file_qn) {
+                    cbm_gbuf_set_node_end_line(ctx->gbuf, file_qn, file_line_counts[i]);
+                    free(file_qn);
+                }
+            }
+        }
+        free(file_line_counts);
+    }
 
     /* Merge per-worker skip lists into the pipeline (SEQUENTIAL — no lock).
      * Runs unconditionally (not gated on local_gbuf) so a worker whose files all

@@ -60467,7 +60467,80 @@ TEST(pipeline_cpp_namespace_includers_over_budget_decline_to_full) {
     PASS();
 }
 
+static int file_node_end_line(const char *db_path, const char *rel_path) {
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
+        if (db) {
+            sqlite3_close(db);
+        }
+        return -1;
+    }
+    sqlite3_stmt *stmt = NULL;
+    int end_line = -1;
+    if (sqlite3_prepare_v2(db,
+                           "SELECT end_line FROM nodes WHERE label='File' AND file_path=?1 "
+                           "LIMIT 1",
+                           -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, rel_path, -1, SQLITE_STATIC);
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            end_line = sqlite3_column_int(stmt, 0);
+        }
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+    return end_line;
+}
+
+static int check_file_node_end_line(bool parallel) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_file_endline_XXXXXX");
+    ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
+    write_temp_file(tmp, "five.py", "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n");
+    write_temp_file(tmp, "three.py", "x = 1\ny = 2\nz = 3");
+    write_temp_file(tmp, "empty.py", "");
+    if (parallel) {
+        py_write_padding(tmp, "pad", true);
+    }
+    char db[512];
+    snprintf(db, sizeof(db), "%s/endline.db", tmp);
+    XlangEnvSave save = xlang_env_select(parallel);
+    int rc = fdi_index(tmp, db);
+    xlang_env_restore(&save);
+    int five = rc == 0 ? file_node_end_line(db, "five.py") : -1;
+    int three = rc == 0 ? file_node_end_line(db, "three.py") : -1;
+    int empty = rc == 0 ? file_node_end_line(db, "empty.py") : -1;
+
+    /* Incremental update: grow three.py to 7 lines and empty five.py */
+    write_temp_file(tmp, "three.py", "x = 1\ny = 2\nz = 3\nw = 4\nu = 5\nv = 6\nt = 7\n");
+    write_temp_file(tmp, "five.py", "");
+    save = xlang_env_select(parallel);
+    int rc2 = fdi_index(tmp, db);
+    xlang_env_restore(&save);
+    int five_after = rc2 == 0 ? file_node_end_line(db, "five.py") : -1;
+    int three_after = rc2 == 0 ? file_node_end_line(db, "three.py") : -1;
+
+    th_rmtree(tmp);
+    ASSERT_EQ(rc, 0);
+    ASSERT_EQ(five, 5);
+    ASSERT_EQ(three, 3);
+    ASSERT_EQ(empty, 0);
+    ASSERT_EQ(rc2, 0);
+    ASSERT_EQ(five_after, 0);
+    ASSERT_EQ(three_after, 7);
+    PASS();
+}
+
+TEST(pipeline_file_node_end_line_seq) {
+    return check_file_node_end_line(false);
+}
+
+TEST(pipeline_file_node_end_line_par) {
+    return check_file_node_end_line(true);
+}
+
 SUITE(pipeline) {
+    RUN_TEST(pipeline_file_node_end_line_seq);
+    RUN_TEST(pipeline_file_node_end_line_par);
     RUN_TEST(pipeline_cpp_update_keeps_calls_onto_unclear_class);
     RUN_TEST(pipeline_c_header_edit_refreshes_includers_incrementally);
     RUN_TEST(pipeline_graph_does_not_follow_listing_order);

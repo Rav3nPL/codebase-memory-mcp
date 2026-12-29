@@ -1669,6 +1669,24 @@ typedef struct {
     size_t retain_per_file_max_bytes;
 } cbm_parallel_extract_opts_t;
 
+/* Count lines in an in-memory source buffer (0 for empty; '\n' count + 1 when
+ * the final line has no trailing newline). */
+static inline int cbm_count_source_lines(const char *src, int len) {
+    if (!src || len <= 0) {
+        return 0;
+    }
+    int lines = 0;
+    for (int i = 0; i < len; i++) {
+        if (src[i] == '\n') {
+            lines++;
+        }
+    }
+    if (src[len - 1] != '\n') {
+        lines++;
+    }
+    return lines;
+}
+
 int cbm_parallel_extract_ex(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *files, int file_count,
                             CBMFileResult **result_cache, _Atomic int64_t *shared_ids,
                             int worker_count, const cbm_parallel_extract_opts_t *opts);
