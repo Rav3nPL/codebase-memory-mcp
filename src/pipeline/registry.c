@@ -3915,6 +3915,12 @@ static bool receiver_chain_admits(const cbm_registry_t *r, const char *callee_na
     }
     bool lower_scope = c_family && root_end > root && (*root < 'A' || *root > 'Z') &&
                        root_end[0] == ':' && root_end[1] == ':';
+    bool rust_ext_scope =
+        lang == CBM_LANG_RUST && root_end > root && (*root < 'A' || *root > 'Z') &&
+        root_end[0] == ':' && root_end[1] == ':' &&
+        !((root_end - root == 4 && strncmp(root, "self", 4) == 0) ||
+          (root_end - root == 5 && strncmp(root, "super", 5) == 0) ||
+          (root_end - root == 5 && strncmp(root, "crate", 5) == 0));
     bool std_root = lower_scope && root_end - root == 3 && strncmp(root, "std", 3) == 0;
     const char *root_args = memchr(root, '<', (size_t)(root_end - root));
     const char *access = strchr(root_end, '.');
@@ -3924,11 +3930,12 @@ static bool receiver_chain_admits(const cbm_registry_t *r, const char *callee_na
             *s != '(' && *s != '<' && !(s[0] == ':' && s[1] == ':' && s[2] >= 'A' && s[2] <= 'Z');
     }
     bool scope_qualified =
-        lower_scope &&
-        (std_root ||
-         (!candidate_in_caller_file && !value_access &&
-          cbm_registry_scope_judgeable(r, root, (size_t)((root_args ? root_args : root_end) - root),
-                                       candidate_qn)));
+        (lower_scope &&
+         (std_root ||
+          (!candidate_in_caller_file && !value_access &&
+           cbm_registry_scope_judgeable(
+               r, root, (size_t)((root_args ? root_args : root_end) - root), candidate_qn)))) ||
+        (rust_ext_scope && !candidate_in_caller_file && !value_access);
     if (std_scope_only && !std_root) {
         return true;
     }

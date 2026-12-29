@@ -2606,6 +2606,55 @@ TEST(registry_receiver_gate_judges_type_roots_at_import_fallback) {
     PASS();
 }
 
+/* Rust: external crate :: paths (third_party::PubKey::from) are scope-qualified
+ * and must not bypass receiver_chain_admits as a lower-case value root to bind
+ * an unrelated local suffix_match candidate. Relative roots (self, super,
+ * crate) and dot value receivers keep their existing behavior. */
+TEST(registry_rust_external_crate_path_refuses_suffix_match) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *mod = "proj.app.main";
+    cbm_registry_add_lang(r, "from", "proj.ui.widget.Widget.from", "Method", CBM_LANG_RUST, false);
+    cbm_registry_add_lang(r, "from", "proj.net.packet.Packet.from", "Method", CBM_LANG_RUST, false);
+
+    cbm_resolution_t res = cbm_registry_resolve_call_lang(r, "third_party::PubKey::from", mod,
+                                                          NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+
+    res = cbm_registry_resolve_call_lang(r, "third_party::sub::PubKey::from", mod, NULL, NULL, 0,
+                                         CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+
+    res = cbm_registry_resolve_call_lang(r, "::third_party::PubKey::from", mod, NULL, NULL, 0,
+                                         CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+
+    /* Positive controls: self/super/crate roots and dot receiver on self keep resolving. */
+    res = cbm_registry_resolve_call_lang(r, "self::from", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_FALSE(gate_empty(&res));
+
+    res = cbm_registry_resolve_call_lang(r, "super::from", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_FALSE(gate_empty(&res));
+
+    res = cbm_registry_resolve_call_lang(r, "crate::from", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_FALSE(gate_empty(&res));
+
+    res = cbm_registry_resolve_call_lang(r, "self.from", mod, NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_FALSE(gate_empty(&res));
+
+    /* Positive control: external path matching candidate ancestry still resolves. */
+    cbm_registry_add_lang(r, "parse", "proj.third_party.PubKey.parse", "Method", CBM_LANG_RUST,
+                          false);
+    cbm_registry_add_lang(r, "parse", "proj.ui.widget.Widget.parse", "Method", CBM_LANG_RUST,
+                          false);
+    res = cbm_registry_resolve_call_lang(r, "third_party::PubKey::parse", mod, NULL, NULL, 0,
+                                         CBM_LANG_RUST);
+    ASSERT_FALSE(gate_empty(&res));
+    ASSERT_STR_EQ(res.qualified_name, "proj.third_party.PubKey.parse");
+
+    cbm_registry_free(r);
+    PASS();
+}
+
 /* Scala: a method declared in the calling file outranks an imported namesake.
  * Since Scala imports resolve (#2360), Strategy 4 keeps only the
  * import-reachable candidates, and a method of the calling file itself is
@@ -5944,6 +5993,7 @@ SUITE(registry) {
     RUN_TEST(registry_receiver_gate_judges_value_receivers);
     RUN_TEST(registry_receiver_gate_runs_by_measured_language);
     RUN_TEST(registry_receiver_gate_judges_type_roots_at_import_fallback);
+    RUN_TEST(registry_rust_external_crate_path_refuses_suffix_match);
     RUN_TEST(registry_scala_same_file_candidate_outranks_imported_namesake);
     RUN_TEST(call_onto_field_follows_language_and_shape);
     RUN_TEST(visual_basic_member_call_onto_field_drops_weak_name_picks);
