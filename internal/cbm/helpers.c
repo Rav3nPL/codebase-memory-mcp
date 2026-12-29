@@ -220,8 +220,21 @@ static const char *generic_keywords[] = {
     "enum",     "interface", "trait",     "impl",   "import", "export",    "package", "module",
     "use",      "require",   "include",   "new",    "delete", "this",      "self",    "super",
     "public",   "private",   "protected", "static", "const",  "var",       "let",     "function",
-    "def",      "fn",        "func",      "fun",    "proc",   "sub",       "method",  "async",
-    "await",    "yield",     NULL};
+    "async",    "await",     "yield",     NULL};
+
+/* Solidity reserved keywords. Omits callable builtins (`require`, `assert`,
+ * `revert`) and ordinary identifier names (`sub`, `add`, `mul`, `div`). */
+static const char *solidity_keywords[] = {
+    "true",     "false",    "if",        "else",        "for",      "while",    "do",
+    "break",    "continue", "return",    "try",         "catch",    "throw",    "new",
+    "delete",   "this",     "super",     "contract",    "interface", "library", "abstract",
+    "struct",   "enum",     "event",     "error",       "modifier", "function", "constructor",
+    "fallback", "receive",  "import",    "pragma",      "using",    "is",       "as",
+    "public",   "private",  "internal",  "external",    "pure",     "view",     "payable",
+    "virtual",  "override", "constant",  "immutable",   "memory",   "storage",  "calldata",
+    "mapping",  "emit",     "unchecked", "assembly",    "returns",  "type",     "bool",
+    "address",  "string",   "bytes",     "byte",        "var",      "let",      "switch",
+    "case",     "default",  "leave",     NULL};
 
 /* Puppet reserves control-flow words but NOT `include`/`require`/`contain`,
  * which are ordinary built-in functions invoked as calls. Using the generic
@@ -736,6 +749,9 @@ bool cbm_is_keyword(const char *name, CBMLanguage lang) {
         break;
     case CBM_LANG_KOTLIN:
         keywords = kotlin_keywords;
+        break;
+    case CBM_LANG_SOLIDITY:
+        keywords = solidity_keywords;
         break;
     case CBM_LANG_PUPPET:
         keywords = puppet_keywords;
