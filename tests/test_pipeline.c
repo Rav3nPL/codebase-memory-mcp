@@ -47203,6 +47203,35 @@ TEST(pipeline_cpp_field_call_binds_only_from_its_own_class) {
     PASS();
 }
 
+/* In a C++ `.h` header, an untyped member call like `obj.err()` must not bind
+ * to the sole Field named `err` in the repository via unique_name. */
+TEST(pipeline_cpp_header_untyped_member_call_skips_unique_field) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_cpphfield_XXXXXX");
+    ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
+    th_write_file(TH_PATH(tmp, "src/foo.h"), "struct Foo {\n"
+                                             "    void (*err)(void);\n"
+                                             "};\n");
+    th_write_file(TH_PATH(tmp, "src/bar.h"), "template <typename T>\n"
+                                             "void call_err(T &obj) {\n"
+                                             "    obj.err();\n"
+                                             "}\n");
+    char db_path[512];
+    snprintf(db_path, sizeof(db_path), "%s/cpphfield.db", tmp);
+    cbm_pipeline_t *p = cbm_pipeline_new(tmp, db_path, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    const char *project = cbm_pipeline_project_name(p);
+    cbm_store_t *store = cbm_store_open_path(db_path);
+    ASSERT_NOT_NULL(store);
+    int bogus = labeled_edge_count(store, project, "CALLS", "call_err", "err", "Field");
+    cbm_store_close(store);
+    cbm_pipeline_free(p);
+    th_cleanup(tmp);
+    ASSERT_EQ(bogus, 0);
+    PASS();
+}
+
 TEST(pipeline_cpp_system_include_never_targets_a_project_symbol) {
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "/tmp/cbm_cppsysinc_XXXXXX");
@@ -61453,6 +61482,7 @@ SUITE(pipeline_e) {
     RUN_TEST(pipeline_cpp_member_call_through_value_or_pointer_never_binds_a_free_function);
     RUN_TEST(pipeline_cpp_system_include_never_targets_a_project_symbol);
     RUN_TEST(pipeline_cpp_field_call_binds_only_from_its_own_class);
+    RUN_TEST(pipeline_cpp_header_untyped_member_call_skips_unique_field);
     RUN_TEST(pipeline_c_include_targets_the_named_file_whatever_its_extension);
     RUN_TEST(pipeline_cpp_call_through_optional_pointer_reaches_the_out_of_line_method);
     RUN_TEST(pipeline_cpp_signature_type_resolves_to_the_class_of_its_own_module);

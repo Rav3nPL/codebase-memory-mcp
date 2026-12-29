@@ -5668,6 +5668,90 @@ TEST(import_reach_ends_at_segments) {
     PASS();
 }
 
+/* Unknown receiver on unique_name with imports present and target unreachable
+ * must be rejected across languages (conf 0.38 path). Bare C free functions
+ * remain allowed. */
+TEST(unique_name_unknown_receiver_rejected_when_unreachable_with_imports) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *mod = "proj.app.main";
+    const char *target = "proj.other.Foo.unwrap";
+    const char *py_target = "proj.other.Bar.info";
+    const char *java_target = "proj.other.Widget.fetch";
+    const char *c_helper = "proj.util.helper";
+    const char *keys[] = {"Other"};
+    const char *vals[] = {"proj.unrelated.Other"};
+
+    cbm_registry_add_lang(r, "unwrap", target, "Method", CBM_LANG_RUST, false);
+    cbm_registry_add_lang(r, "info", py_target, "Method", CBM_LANG_PYTHON, false);
+    cbm_registry_add_lang(r, "fetch", java_target, "Method", CBM_LANG_JAVA, false);
+    cbm_registry_add_lang(r, "helper", c_helper, "Function", CBM_LANG_C, false);
+
+    cbm_resolution_t res =
+        cbm_registry_resolve_call_lang(r, "opt.unwrap", mod, keys, vals, 1, CBM_LANG_RUST);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "logger.info", mod, keys, vals, 1, CBM_LANG_PYTHON);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "svc.fetch", mod, keys, vals, 1, CBM_LANG_JAVA);
+    ASSERT_TRUE(gate_empty(&res));
+
+    /* Positive guard: plain C bare free function still binds unique_name. */
+    res = cbm_registry_resolve_call_lang(r, "helper", mod, keys, vals, 1, CBM_LANG_C);
+    ASSERT_TRUE(gate_bound(&res, c_helper));
+
+    cbm_registry_free(r);
+    PASS();
+}
+
+/* C++ global scope (`::ExtWidget::connect`) and external lowercase namespace
+ * (`ext_ns::ExtWidget::connect`) must not bypass receiver_chain_admits as a
+ * value_root. */
+TEST(unique_name_cpp_external_and_global_scope_rejected) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *mod = "proj.app.main";
+    const char *target = "proj.widgets.Widget.connect";
+    cbm_registry_add_lang(r, "connect", target, "Method", CBM_LANG_CPP, false);
+
+    cbm_resolution_t res =
+        cbm_registry_resolve_call_lang(r, "::ExtWidget::connect", mod, NULL, NULL, 0, CBM_LANG_CPP);
+    ASSERT_TRUE(gate_empty(&res));
+    res = cbm_registry_resolve_call_lang(r, "ext_ns::ExtWidget::connect", mod, NULL, NULL, 0,
+                                         CBM_LANG_CPP);
+    ASSERT_TRUE(gate_empty(&res));
+
+    cbm_registry_free(r);
+    PASS();
+}
+
+/* CUDA member call onto a Field must follow the same BY_OWNER policy as C++. */
+TEST(call_onto_field_cuda_member_uses_owner) {
+    ASSERT_EQ(cbm_call_onto_field_policy(CBM_LANG_CUDA, "obj.err", "Field", "src/a.cuh", NULL, NULL,
+                                         NULL),
+              CBM_FIELD_CALL_BY_OWNER);
+    PASS();
+}
+
+/* Solidity bare built-ins (e.g. `assert`) must not bind an unrelated
+ * contract's definition via unique_name, while a same-module `assert` still
+ * resolves. */
+TEST(solidity_bare_builtin_rejected_same_module_kept) {
+    cbm_registry_t *r = cbm_registry_new();
+    const char *other = "proj.contracts.Bar.assert";
+    const char *local = "proj.contracts.Foo.assert";
+    cbm_registry_add_lang(r, "assert", other, "Function", CBM_LANG_SOLIDITY, false);
+
+    cbm_resolution_t res = cbm_registry_resolve_call_lang(r, "assert", "proj.contracts.Foo", NULL,
+                                                          NULL, 0, CBM_LANG_SOLIDITY);
+    ASSERT_TRUE(gate_empty(&res));
+
+    cbm_registry_add_lang(r, "assert", local, "Function", CBM_LANG_SOLIDITY, false);
+    res = cbm_registry_resolve_call_lang(r, "assert", "proj.contracts.Foo", NULL, NULL, 0,
+                                         CBM_LANG_SOLIDITY);
+    ASSERT_TRUE(gate_bound(&res, local));
+
+    cbm_registry_free(r);
+    PASS();
+}
+
 SUITE(registry) {
     RUN_TEST(import_reach_ends_at_segments);
     RUN_TEST(python_symbol_scope_len_preserves_file_identity);
@@ -5859,4 +5943,8 @@ SUITE(registry) {
     RUN_TEST(cpp_bare_method_call_policy_issue3475);
     RUN_TEST(cpp_bare_method_call_clean_facts_only_issue3475);
     RUN_TEST(registry_relabel_changes_one_symbol);
+    RUN_TEST(unique_name_unknown_receiver_rejected_when_unreachable_with_imports);
+    RUN_TEST(unique_name_cpp_external_and_global_scope_rejected);
+    RUN_TEST(call_onto_field_cuda_member_uses_owner);
+    RUN_TEST(solidity_bare_builtin_rejected_same_module_kept);
 }
