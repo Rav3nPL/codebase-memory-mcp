@@ -37,8 +37,13 @@ MACOS_MIN_FLAGS :=
 ifeq ($(IS_APPLE_TARGET),yes)
 MACOS_MIN_FLAGS := -mmacosx-version-min=$(MACOS_MIN_VERSION)
 endif
-override CC := $(CC) $(ARCHFLAGS) $(MACOS_MIN_FLAGS)
-override CXX := $(CXX) $(ARCHFLAGS) $(MACOS_MIN_FLAGS)
+# Auto-detect ccache (opt-out: USE_CCACHE=0) and lld on Linux (opt-out: USE_LLD=0).
+USE_CCACHE ?= 1
+CCACHE_BIN := $(if $(and $(filter 1,$(USE_CCACHE)),$(if $(findstring ccache,$(CC)),,yes)),$(shell command -v ccache 2>/dev/null),)
+USE_LLD ?= 1
+LLD_FLAGS := $(if $(and $(filter 1,$(USE_LLD)),$(filter Linux,$(shell uname -s 2>/dev/null)),$(shell command -v ld.lld 2>/dev/null)),-fuse-ld=lld,)
+override CC := $(CCACHE_BIN) $(CC) $(ARCHFLAGS) $(MACOS_MIN_FLAGS)
+override CXX := $(CCACHE_BIN) $(CXX) $(ARCHFLAGS) $(MACOS_MIN_FLAGS)
 
 # ── Common flags ─────────────────────────────────────────────────
 
@@ -356,8 +361,8 @@ endif
 # instead of the system libstdc++ (scripts/msan.sh overrides both vars).
 CXX_STDLIB ?= -lstdc++
 CXX_STDLIB_FLAGS ?=
-LDFLAGS = -lm $(CXX_STDLIB) -lpthread -lz $(WIN32_LIBS) $(STATIC_FLAGS) $(MIMALLOC_WRAP_FLAGS) $(MEMWASTE_LDFLAGS) $(ELF_HARDENING_FLAGS)
-LDFLAGS_TEST = -lm $(CXX_STDLIB) -lpthread -lz $(SANITIZE) $(WIN32_LIBS) $(MIMALLOC_WRAP_FLAGS) $(ELF_HARDENING_FLAGS)
+LDFLAGS = -lm $(CXX_STDLIB) -lpthread -lz $(WIN32_LIBS) $(STATIC_FLAGS) $(MIMALLOC_WRAP_FLAGS) $(MEMWASTE_LDFLAGS) $(ELF_HARDENING_FLAGS) $(LLD_FLAGS)
+LDFLAGS_TEST = -lm $(CXX_STDLIB) -lpthread -lz $(SANITIZE) $(WIN32_LIBS) $(MIMALLOC_WRAP_FLAGS) $(ELF_HARDENING_FLAGS) $(LLD_FLAGS)
 LDFLAGS_TSAN = -lm $(CXX_STDLIB) -lpthread -lz $(TSAN_SANITIZE) $(WIN32_LIBS) $(MIMALLOC_WRAP_FLAGS) $(ELF_HARDENING_FLAGS)
 
 # ── Source files ─────────────────────────────────────────────────
