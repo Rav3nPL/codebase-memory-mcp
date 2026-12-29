@@ -1129,23 +1129,85 @@ static bool c_same_origin_class(const CLSPContext *ctx, const char *receiver,
            (rlen > olen + tlen && strncmp(receiver, type_qn, olen) == 0 && receiver[olen] == '.');
 }
 
+static bool c_scope_type_has_members(CLSPContext *ctx, const char *type_qn) {
+    const CBMRegisteredType *rt = cbm_registry_lookup_type(ctx->registry, type_qn);
+    if (rt && ((rt->method_names && rt->method_names[0]) ||
+               (rt->field_names && rt->field_names[0]) ||
+               (rt->embedded_types && rt->embedded_types[0]) || rt->alias_of)) {
+        return true;
+    }
+    const char *prefix = cbm_arena_sprintf(ctx->arena, "%s.", type_qn);
+    return cbm_registry_has_func_qn_prefix(ctx->registry, prefix, NULL);
+}
+
+static const char *c_pick_scope_candidate(CLSPContext *ctx, const char *cand,
+                                          const char **fallback) {
+    if (!cand || !cbm_registry_lookup_type(ctx->registry, cand)) {
+        return NULL;
+    }
+    if (c_scope_type_has_members(ctx, cand)) {
+        return cand;
+    }
+    if (!*fallback) {
+        *fallback = cand;
+    }
+    return NULL;
+}
+
+static const char *c_enclosing_scoped_tail(const char *enclosing_class_qn) {
+    if (!enclosing_class_qn) {
+        return NULL;
+    }
+    const char *dot = strchr(enclosing_class_qn, '.');
+    return dot ? dot + 1 : enclosing_class_qn;
+}
+
 static const char *c_resolve_scope_class_qn(CLSPContext *ctx, const char *scope_qn) {
     if (!ctx->registry || !scope_qn || !scope_qn[0]) {
         return NULL;
     }
-    if (cbm_registry_lookup_type(ctx->registry, scope_qn)) {
-        return scope_qn;
+    const char *fallback = NULL;
+    const char *hit = c_pick_scope_candidate(ctx, scope_qn, &fallback);
+    if (hit) {
+        return hit;
     }
     if (ctx->module_qn) {
-        const char *mod_qn = cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->module_qn, scope_qn);
-        if (cbm_registry_lookup_type(ctx->registry, mod_qn)) {
-            return mod_qn;
+        hit = c_pick_scope_candidate(
+            ctx, cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->module_qn, scope_qn), &fallback);
+        if (hit) {
+            return hit;
+        }
+    }
+    if (ctx->enclosing_class_qn) {
+        hit = c_pick_scope_candidate(
+            ctx, cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->enclosing_class_qn, scope_qn),
+            &fallback);
+        if (hit) {
+            return hit;
+        }
+        if (ctx->module_qn) {
+            const char *enc_tail = c_enclosing_scoped_tail(ctx->enclosing_class_qn);
+            hit = c_pick_scope_candidate(
+                ctx, cbm_arena_sprintf(ctx->arena, "%s.%s.%s", ctx->module_qn, enc_tail, scope_qn),
+                &fallback);
+            if (hit) {
+                return hit;
+            }
+        }
+    }
+    if (ctx->current_namespace) {
+        hit = c_pick_scope_candidate(
+            ctx, cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->current_namespace, scope_qn),
+            &fallback);
+        if (hit) {
+            return hit;
         }
     }
     const char *last_dot = strrchr(scope_qn, '.');
     const char *short_name = last_dot ? last_dot + 1 : scope_qn;
     size_t scope_len = strlen(scope_qn);
     const char *found = NULL;
+    bool found_has_members = false;
     CBMTypeShortIter it;
     cbm_registry_types_by_short_name_chain(ctx->registry, short_name, &it);
     int i;
@@ -1156,12 +1218,22 @@ static const char *c_resolve_scope_class_qn(CLSPContext *ctx, const char *scope_
             strcmp(q + qlen - scope_len, scope_qn) != 0) {
             continue;
         }
+        bool has_members = c_scope_type_has_members(ctx, q);
         if (found && strcmp(found, q) != 0) {
+            if (has_members && !found_has_members) {
+                found = q;
+                found_has_members = true;
+                continue;
+            }
+            if (!has_members && found_has_members) {
+                continue;
+            }
             return NULL;
         }
         found = q;
+        found_has_members = has_members;
     }
-    return found;
+    return found ? found : fallback;
 }
 
 static const CBMRegisteredFunc *c_lookup_scope_member(CLSPContext *ctx, const char *class_qn,
@@ -1454,18 +1526,38 @@ const CBMType *c_parse_type_node(CLSPContext *ctx, TSNode node) {
         return cbm_type_builtin(ctx->arena, "int");
     }
 
-    // type_descriptor: wraps a type with optional qualifiers
+    // type_descriptor: wraps a type with optional qualifiers and abstract declarators
     if (strcmp(kind, "type_descriptor") == 0) {
         uint32_t nc = ts_node_named_child_count(node);
-        // Find the actual type node (skip qualifiers)
+        const CBMType *base = cbm_type_unknown();
+        TSNode decl = {0};
+        // Find the actual type node (skip qualifiers) and any pointer/ref declarator
         for (uint32_t i = 0; i < nc; i++) {
             TSNode child = ts_node_named_child(node, i);
             const char *ck = ts_node_type(child);
-            if (strcmp(ck, "type_qualifier") != 0) {
-                return c_parse_type_node(ctx, child);
+            if (strcmp(ck, "type_qualifier") == 0) {
+                continue;
+            }
+            if (strcmp(ck, "abstract_pointer_declarator") == 0 ||
+                strcmp(ck, "abstract_reference_declarator") == 0) {
+                decl = child;
+            } else if (cbm_type_is_unknown(base)) {
+                base = c_parse_type_node(ctx, child);
             }
         }
-        return cbm_type_unknown();
+        while (!ts_node_is_null(decl) && !cbm_type_is_unknown(base)) {
+            const char *dk = ts_node_type(decl);
+            if (strcmp(dk, "abstract_pointer_declarator") == 0) {
+                base = cbm_type_pointer(ctx->arena, base);
+            } else if (strcmp(dk, "abstract_reference_declarator") == 0) {
+                base = cbm_type_reference(ctx->arena, base);
+            } else {
+                break;
+            }
+            decl = ts_node_named_child_count(decl) > 0 ? ts_node_named_child(decl, 0)
+                                                       : (TSNode){0};
+        }
+        return base;
     }
 
     // parenthesized_type: (T)
@@ -1972,6 +2064,13 @@ static const CBMType *c_eval_expr_type_inner(CLSPContext *ctx, TSNode node) {
         if (!cbm_type_is_unknown(t))
             return t;
 
+        // Implicit this->member lookup for bare data members inside a class method
+        if (ctx->enclosing_class_qn) {
+            const CBMType *ft = c_lookup_field_type(ctx, ctx->enclosing_class_qn, name, 0);
+            if (!cbm_type_is_unknown(ft))
+                return ft;
+        }
+
         // Check if it's a registered function (before type check — functions
         // return FUNC type which lets call_expression extract return types)
         const char *fqn = c_resolve_name(ctx, name);
@@ -2356,6 +2455,18 @@ static const CBMType *c_eval_expr_type_inner(CLSPContext *ctx, TSNode node) {
                         arg_type = c_simplify_type(ctx, arg_type, false);
                         if (!cbm_type_is_unknown(arg_type))
                             return arg_type;
+                    }
+                }
+            }
+            // Special-case C++ named casts: static_cast<T>(x), etc. return T
+            if (fname && strcmp(fk, "template_function") == 0 &&
+                (strcmp(fname, "static_cast") == 0 || strcmp(fname, "reinterpret_cast") == 0 ||
+                 strcmp(fname, "dynamic_cast") == 0 || strcmp(fname, "const_cast") == 0)) {
+                TSNode targs = ts_node_child_by_field_name(func_node, "arguments", 9);
+                if (!ts_node_is_null(targs) && ts_node_named_child_count(targs) > 0) {
+                    const CBMType *target = c_parse_type_node(ctx, ts_node_named_child(targs, 0));
+                    if (!cbm_type_is_unknown(target)) {
+                        return target;
                     }
                 }
             }
@@ -3280,6 +3391,23 @@ static const CBMRegisteredFunc *c_lookup_member_depth(CLSPContext *ctx, const ch
     if (depth == 0 && ctx->registry) {
         const char *dot = strrchr(type_qn, '.');
         const char *shortn = dot ? dot + 1 : type_qn;
+        if (ctx->enclosing_class_qn) {
+            const char *nested_qn =
+                cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->enclosing_class_qn, shortn);
+            f = c_lookup_member_depth(ctx, nested_qn, member_name, depth + 1);
+            if (f) {
+                return f;
+            }
+            if (ctx->module_qn) {
+                const char *enc_tail = c_enclosing_scoped_tail(ctx->enclosing_class_qn);
+                const char *mod_nested_qn = cbm_arena_sprintf(
+                    ctx->arena, "%s.%s.%s", ctx->module_qn, enc_tail, shortn);
+                f = c_lookup_member_depth(ctx, mod_nested_qn, member_name, depth + 1);
+                if (f) {
+                    return f;
+                }
+            }
+        }
         size_t origin_len = dot ? (size_t)(dot - type_qn) : 0;
         const char *best_qn = NULL;
         size_t best_shared = 0;
@@ -3299,6 +3427,15 @@ static const CBMRegisteredFunc *c_lookup_member_depth(CLSPContext *ctx, const ch
         cbm_registry_types_by_short_name_chain(ctx->registry, shortn, &it);
         const char *q;
         while ((q = c_short_name_candidate(&it, shortn, type_qn))) {
+            bool has_member = cbm_registry_lookup_method(ctx->registry, q, member_name) != NULL;
+            if (!has_member) {
+                const CBMRegisteredType *qt = cbm_registry_lookup_type(ctx->registry, q);
+                has_member = qt && (qt->alias_of != NULL ||
+                                    (qt->embedded_types != NULL && qt->embedded_types[0] != NULL));
+            }
+            if (!has_member) {
+                continue;
+            }
             size_t shared = cbm_qn_shared_tail(q, type_qn);
             for (int hi = 0; hi < ns_hint_count; hi++) {
                 size_t ns_shared = cbm_qn_shared_tail(q, ns_hints[hi]);
@@ -5942,6 +6079,11 @@ static void c_process_function_in_namespace(CLSPContext *ctx, TSNode func_node) 
                 } else if (cbm_registry_lookup_type(ctx->registry, path)) {
                     ctx->enclosing_class_qn = path;
                     owner_qn = path;
+                } else {
+                    const char *resolved_class = c_resolve_scope_class_qn(ctx, path);
+                    if (resolved_class) {
+                        ctx->enclosing_class_qn = resolved_class;
+                    }
                 }
             }
             break;
@@ -6150,6 +6292,20 @@ static void c_process_body_child(CLSPContext *ctx, TSNode child) {
         c_process_namespace(ctx, child);
     } else if (strcmp(ck, "class_specifier") == 0 || strcmp(ck, "struct_specifier") == 0) {
         c_process_class(ctx, child);
+    } else if (strcmp(ck, "field_declaration") == 0) {
+        bool has_class = false;
+        uint32_t dnc = ts_node_named_child_count(child);
+        for (uint32_t di = 0; di < dnc; di++) {
+            TSNode dch = ts_node_named_child(child, di);
+            const char *dk = ts_node_type(dch);
+            if (strcmp(dk, "class_specifier") == 0 || strcmp(dk, "struct_specifier") == 0) {
+                c_process_class(ctx, dch);
+                has_class = true;
+            }
+        }
+        if (!has_class) {
+            c_resolve_calls_in_node(ctx, child);
+        }
     } else if (strcmp(ck, "declaration") == 0) {
         // declaration may contain class/struct specifier: class Foo { ... };
         // Extract and process the class before resolving calls.
@@ -6359,14 +6515,17 @@ static void c_process_class(CLSPContext *ctx, TSNode class_node) {
     if (!ts_node_is_null(name_node)) {
         class_name = c_node_text(ctx, name_node);
         if (class_name) {
+            const char *norm_name = cbm_dotted_scope_name(ctx->arena, name_node, class_name);
             const char *class_qn;
-            if (ctx->current_namespace) {
+            if (saved_class) {
+                class_qn = cbm_arena_sprintf(ctx->arena, "%s.%s", saved_class, norm_name);
+            } else if (ctx->current_namespace) {
                 class_qn =
-                    cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->current_namespace, class_name);
+                    cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->current_namespace, norm_name);
             } else if (ctx->module_qn) {
-                class_qn = cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->module_qn, class_name);
+                class_qn = cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->module_qn, norm_name);
             } else {
-                class_qn = class_name;
+                class_qn = norm_name;
             }
             ctx->enclosing_class_qn = class_qn;
 
