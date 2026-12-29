@@ -1949,6 +1949,35 @@ TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial) {
     PASS();
 }
 
+TEST(cpp_emit_callable_and_qt_emit_not_partial) {
+    const char *src =
+        "void run(int *ptr, int x) {\n"
+        "    const auto fn = [&](auto&& emit) {\n"
+        "        emit(*ptr);\n"
+        "        emit(x);\n"
+        "    };\n"
+        "    fn([](int) {});\n"
+        "    emit(*ptr);\n"
+        "    emit(x);\n"
+        "}\n"
+        "class Widget {\n"
+        "signals:\n"
+        "    void valueChanged(int v);\n"
+        "    void ready();\n"
+        "public slots:\n"
+        "    void trigger() {\n"
+        "        emit valueChanged(42);\n"
+        "        Q_EMIT ready();\n"
+        "        emit this->valueChanged(1);\n"
+        "    }\n"
+        "};\n";
+    CBMFileResult *r = do_extract(src, CBM_LANG_CPP, "src/emit_test.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->parse_incomplete);
+    cbm_free_result(r);
+    PASS();
+}
+
 /* GUARD (#2482): `{}` is one token in that rule. As two tokens, a default with
  * values, `= {{"key", "value"}}`, was no longer repaired as a missing type: the
  * class around it and the method disappeared. */
@@ -3518,6 +3547,7 @@ SUITE(parse_coverage) {
     RUN_TEST(cpp_empty_brace_default_argument_parses_issue2482);
     RUN_TEST(cpp_empty_brace_default_keeps_broken_file_issue2482);
     RUN_TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial);
+    RUN_TEST(cpp_emit_callable_and_qt_emit_not_partial);
     RUN_TEST(cpp_nonempty_brace_default_keeps_class_issue2482);
     RUN_TEST(cpp_godot_gdclass_line_stays_flagged_issue3233);
     RUN_TEST(css_named_container_query_parses_issue3234);

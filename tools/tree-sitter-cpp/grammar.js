@@ -956,13 +956,41 @@ module.exports = grammar(C, {
       $.try_statement,
       $.throw_statement,
       $.qt_emit_statement,
+      alias($._emit_expression_statement, $.expression_statement),
+    ),
+
+    _qt_emit_field_expression: $ => seq(
+      field('argument', choice($.this, $.identifier, $.qualified_identifier)),
+      repeat1(seq(choice('.', '->'), field('field', $._field_identifier))),
+    ),
+
+    _qt_emit_target: $ => choice(
+      $.identifier,
+      $.qualified_identifier,
+      $.template_function,
+      alias($._qt_emit_field_expression, $.field_expression),
+    ),
+
+    _qt_emit_call: $ => seq(
+      field('function', $._qt_emit_target),
+      field('arguments', $.argument_list),
     ),
 
     qt_emit_statement: $ => prec.dynamic(-1, seq(
       choice('emit', 'Q_EMIT'),
-      $.call_expression,
+      alias($._qt_emit_call, $.call_expression),
       ';',
     )),
+
+    _emit_call_expression: $ => seq(
+      field('function', alias('emit', $.identifier)),
+      field('arguments', $.argument_list),
+    ),
+
+    _emit_expression_statement: $ => seq(
+      alias($._emit_call_expression, $.call_expression),
+      ';',
+    ),
 
     c_loop_macro_statement: $ => prec.dynamic(-2, seq(
       field('macro', $.identifier),
