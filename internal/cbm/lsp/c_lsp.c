@@ -4809,7 +4809,8 @@ static void c_resolve_callable_argument_references(CLSPContext *ctx, TSNode call
     }
 }
 
-static void c_emit_unresolved_call(CLSPContext *ctx, const char *expr_text, const char *reason) {
+static void c_emit_unresolved_call_at(CLSPContext *ctx, const char *expr_text, const char *reason,
+                                      TSNode site) {
     if (!ctx->resolved_calls || !ctx->enclosing_func_qn)
         return;
     CBMResolvedCall rc = {0};
@@ -4819,7 +4820,15 @@ static void c_emit_unresolved_call(CLSPContext *ctx, const char *expr_text, cons
     rc.confidence = 0.0f;
     rc.reason = reason;
     rc.source_origin = ctx->source_origin;
+    if (!ts_node_is_null(site)) {
+        rc.site_start_byte = ts_node_start_byte(site);
+        rc.site_end_byte = ts_node_end_byte(site);
+    }
     c_publish_resolved_call(ctx, rc);
+}
+
+static void c_emit_unresolved_call(CLSPContext *ctx, const char *expr_text, const char *reason) {
+    c_emit_unresolved_call_at(ctx, expr_text, reason, (TSNode){0});
 }
 
 // ============================================================================
@@ -4988,9 +4997,9 @@ static void c_resolve_calls_in_node_inner(CLSPContext *ctx, TSNode node) {
                                                                      field_name),
                                                    "unknown_receiver_type");
                         } else if (type_qn) {
-                            c_emit_unresolved_call(
+                            c_emit_unresolved_call_at(
                                 ctx, cbm_arena_sprintf(ctx->arena, "%s.%s", type_qn, field_name),
-                                "method_not_found");
+                                "method_not_found", node);
                         }
                     }
                 }

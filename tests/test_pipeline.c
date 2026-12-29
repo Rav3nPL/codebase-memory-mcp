@@ -46765,6 +46765,86 @@ TEST(pipeline_cpp_std_inline_namespace_and_namespaced_object_calls_keep_their_ed
     PASS();
 }
 
+TEST(pipeline_cpp_std_atomic_load_does_not_bind_unrelated_method) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_std_atomic_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+    const char *files[][2] = {
+        {"box.hpp", "template<typename T>\n"
+                    "struct CustomBox {\n"
+                    "    T load() const { return value; }\n"
+                    "    T value;\n"
+                    "};\n"},
+        {"worker.cpp", "#include <atomic>\n"
+                       "#include \"box.hpp\"\n"
+                       "struct State {\n"
+                       "    std::atomic<bool> flag{false};\n"
+                       "};\n"
+                       "bool check_local(std::atomic<int> &up) {\n"
+                       "    return up.load(std::memory_order_relaxed) > 0;\n"
+                       "}\n"
+                       "bool check_member(const State &s) {\n"
+                       "    return s.flag.load(std::memory_order_acquire);\n"
+                       "}\n"},
+    };
+    char tmp_same[256];
+    snprintf(tmp_same, sizeof(tmp_same), "/tmp/cbm_std_atomic_same_XXXXXX");
+    if (!cbm_mkdtemp(tmp_same)) {
+        th_rmtree(tmp);
+        FAIL("tmpdir same");
+    }
+    bool written = true;
+    for (size_t i = 0; written && i < sizeof(files) / sizeof(files[0]); i++) {
+        written = th_write_file(TH_PATH(tmp, files[i][0]), files[i][1]) == 0;
+    }
+    if (written) {
+        written = th_write_file(TH_PATH(tmp_same, "same.cpp"),
+                                "#include <atomic>\n"
+                                "struct LocalBox {\n"
+                                "    int load() const { return 1; }\n"
+                                "};\n"
+                                "struct LocalState {\n"
+                                "    std::atomic<bool> flag{false};\n"
+                                "};\n"
+                                "bool check_same_local(std::atomic<int> &up) {\n"
+                                "    return up.load(std::memory_order_relaxed) > 0;\n"
+                                "}\n"
+                                "bool check_same_member(const LocalState &s) {\n"
+                                "    return s.flag.load(std::memory_order_acquire);\n"
+                                "}\n") == 0;
+    }
+    NamedEdgeObservation local = {.run_rc = -1, .edge_count = -1};
+    NamedEdgeObservation member = {.run_rc = -1, .edge_count = -1};
+    NamedEdgeObservation same_local = {.run_rc = -1, .edge_count = -1};
+    NamedEdgeObservation same_member = {.run_rc = -1, .edge_count = -1};
+    if (written) {
+        local = observe_named_edge(tmp, "std-atomic-local.db", "CALLS", "check_local", "load");
+        member = observe_named_edge(tmp, "std-atomic-member.db", "CALLS", "check_member", "load");
+        same_local = observe_named_edge(tmp_same, "std-atomic-same-local.db", "CALLS",
+                                        "check_same_local", "load");
+        same_member = observe_named_edge(tmp_same, "std-atomic-same-member.db", "CALLS",
+                                         "check_same_member", "load");
+    }
+    th_rmtree(tmp);
+    th_rmtree(tmp_same);
+    ASSERT_TRUE(written);
+    ASSERT_EQ(local.run_rc, 0);
+    ASSERT_EQ(local.target_nodes, 1);
+    ASSERT_EQ(local.edge_count, 0);
+    ASSERT_EQ(member.run_rc, 0);
+    ASSERT_EQ(member.target_nodes, 1);
+    ASSERT_EQ(member.edge_count, 0);
+    ASSERT_EQ(same_local.run_rc, 0);
+    ASSERT_EQ(same_local.target_nodes, 1);
+    ASSERT_EQ(same_local.edge_count, 0);
+    ASSERT_EQ(same_member.run_rc, 0);
+    ASSERT_EQ(same_member.target_nodes, 1);
+    ASSERT_EQ(same_member.edge_count, 0);
+    PASS();
+}
+
 TEST(pipeline_cpp_macro_hidden_namespace_call_keeps_its_edge) {
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "/tmp/cbm_macro_ns_XXXXXX");
@@ -61475,6 +61555,7 @@ SUITE(pipeline_e) {
     RUN_TEST(pipeline_cpp_method_of_the_files_own_class_named_like_a_namespace);
     RUN_TEST(pipeline_cpp_namespace_opened_in_a_source_file_leaves_its_callers);
     RUN_TEST(pipeline_cpp_namespace_includers_over_budget_decline_to_full);
+    RUN_TEST(pipeline_cpp_std_atomic_load_does_not_bind_unrelated_method);
 }
 
 /* Focused semantic-manifest and publication contracts. Kept separate from the

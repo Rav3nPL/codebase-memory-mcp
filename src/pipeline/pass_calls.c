@@ -1771,6 +1771,11 @@ static int resolve_single_call(cbm_pipeline_ctx_t *ctx, CBMCall *call, const CBM
          * has none. MUST match pass_parallel.c exactly. */
         (lang == CBM_LANG_PYTHON && cbm_pipeline_python_module_has_no_method(
                                         lsp_index, lsp_calls, call, &res, ctx->registry)) ||
+        /* `std::atomic::load()` on a std::* receiver with no matching method
+         * must not bind an unrelated project method by name alone. MUST match
+         * pass_parallel.c exactly. */
+        (lang == CBM_LANG_CPP &&
+         cbm_pipeline_cpp_std_receiver_has_no_method(lsp_index, lsp_calls, call, &res)) ||
         cbm_suppress_external_import_shadow(call->callee_name, res.strategy, imports, imp_keys,
                                             imp_count, cbm_pipeline_get_pkgmap(),
                                             cbm_pipeline_get_nsmap()) ||

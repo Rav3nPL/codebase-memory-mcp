@@ -3947,6 +3947,34 @@ bool cbm_pipeline_python_module_has_no_method(const cbm_pipeline_lsp_index_t *id
     return on_module;
 }
 
+static bool cpp_std_method_not_found(const CBMResolvedCall *rc) {
+    if (!rc->strategy || strcmp(rc->strategy, "lsp_unresolved") != 0 || !rc->reason ||
+        strcmp(rc->reason, "method_not_found") != 0 || !rc->callee_qn) {
+        return false;
+    }
+    return strncmp(rc->callee_qn, "std.", sizeof("std.") - SKIP_ONE) == 0 ||
+           strstr(rc->callee_qn, ".std.") != NULL;
+}
+
+bool cbm_pipeline_cpp_std_receiver_has_no_method(const cbm_pipeline_lsp_index_t *idx,
+                                                 const CBMResolvedCallArray *arr,
+                                                 const CBMCall *call, const cbm_resolution_t *res) {
+    bool guess = cbm_suppress_weak_member_match(true, true, res->strategy) ||
+                 (res->strategy && strcmp(res->strategy, "same_module") == 0);
+    if (!guess || !idx || !arr || !call->enclosing_func_qn) {
+        return false;
+    }
+    int first = 0;
+    int count = lsp_idx_site_range(idx, call, &first);
+    for (int i = first; i < first + count; i++) {
+        const CBMResolvedCall *rc = &arr->items[idx->site_rows[i].row];
+        if (cpp_std_method_not_found(rc) && strcmp(rc->caller_qn, call->enclosing_func_qn) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The matcher's answer by its scan of every row, where the index may not hold
  * the answer. */
 static const CBMResolvedCall *lsp_idx_scan(const CBMResolvedCallArray *arr, const CBMCall *call,
@@ -4443,6 +4471,10 @@ static void resolve_file_calls(resolve_ctx_t *rc, resolve_worker_state_t *ws, CB
             (lang == CBM_LANG_PYTHON &&
              cbm_pipeline_python_module_has_no_method(&lsp_index, &result->resolved_calls, call,
                                                       &res, rc->registry)) ||
+            /* MUST match pass_calls.c exactly. */
+            (lang == CBM_LANG_CPP &&
+             cbm_pipeline_cpp_std_receiver_has_no_method(&lsp_index, &result->resolved_calls, call,
+                                                         &res)) ||
             cbm_suppress_external_import_shadow(call->callee_name, res.strategy, &result->imports,
                                                 imp_keys, imp_count, cbm_pipeline_get_pkgmap(),
                                                 cbm_pipeline_get_nsmap()) ||

@@ -3330,6 +3330,12 @@ bool cbm_pipeline_python_module_has_no_method(const cbm_pipeline_lsp_index_t *id
                                               const CBMResolvedCallArray *arr, const CBMCall *call,
                                               const cbm_resolution_t *res,
                                               const cbm_registry_t *registry);
+/* C++: a name-only guess (unique_name, same_module, suffix_match, ...) must
+ * not bind a call whose receiver the C++ engine typed as a std::* type with
+ * no matching method (`std::atomic::load` onto an unrelated `Box::load`). */
+bool cbm_pipeline_cpp_std_receiver_has_no_method(const cbm_pipeline_lsp_index_t *idx,
+                                                 const CBMResolvedCallArray *arr,
+                                                 const CBMCall *call, const cbm_resolution_t *res);
 void cbm_pipeline_lsp_index_free(cbm_pipeline_lsp_index_t *idx);
 
 #if defined(CBM_COVERAGE_MARKER_TEST_API) && CBM_COVERAGE_MARKER_TEST_API
