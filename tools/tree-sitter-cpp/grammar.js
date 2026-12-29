@@ -79,6 +79,7 @@ module.exports = grammar(C, {
   externals: $ => [
     $.raw_string_delimiter,
     $.raw_string_content,
+    $._qt_emit_keyword,
   ],
 
   conflicts: $ => [
@@ -605,7 +606,7 @@ module.exports = grammar(C, {
       alias($.operator_cast_declaration, $.declaration),
       $.friend_declaration,
       seq($.access_specifier, optional(choice('slots', 'Q_SLOTS')), ':'),
-      seq(choice('signals', 'Q_SIGNALS'), ':'),
+      prec.dynamic(-1, seq(alias($.identifier, $.access_specifier), ':')),
       $.alias_declaration,
       $.using_declaration,
       $.type_definition,
@@ -956,7 +957,6 @@ module.exports = grammar(C, {
       $.try_statement,
       $.throw_statement,
       $.qt_emit_statement,
-      alias($._emit_expression_statement, $.expression_statement),
     ),
 
     _qt_emit_field_expression: $ => seq(
@@ -977,20 +977,10 @@ module.exports = grammar(C, {
     ),
 
     qt_emit_statement: $ => prec.dynamic(-1, seq(
-      choice('emit', 'Q_EMIT'),
+      $._qt_emit_keyword,
       alias($._qt_emit_call, $.call_expression),
       ';',
     )),
-
-    _emit_call_expression: $ => seq(
-      field('function', alias('emit', $.identifier)),
-      field('arguments', $.argument_list),
-    ),
-
-    _emit_expression_statement: $ => seq(
-      alias($._emit_call_expression, $.call_expression),
-      ';',
-    ),
 
     c_loop_macro_statement: $ => prec.dynamic(-2, seq(
       field('macro', $.identifier),
