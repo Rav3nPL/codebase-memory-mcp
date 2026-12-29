@@ -2903,8 +2903,12 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      grammar coverage (`->*`, Qt signals/slots/emit, macro strings/typedefs/loops).
  *      Indexes built before keep stale extractions on unchanged files, so they
  *      rebuild once on upgrade (preserving ADRs).
+ *  93: Wave-2 fixes: Go composite-literal callable references, FE-BE Route
+ *      query-strip & ANY->METHOD linking, C++ std::* receiver method_not_found
+ *      veto, C++17 comma-separated using, and PostgreSQL DO $$ grammar blocks.
+ *      Indexes built before rebuild once on upgrade (preserving ADRs).
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 92 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 94 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
