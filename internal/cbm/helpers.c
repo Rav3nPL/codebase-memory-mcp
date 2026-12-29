@@ -1398,6 +1398,24 @@ static bool is_member_access_node(const char *kind) {
     return false;
 }
 
+/* Case labels paired with a switch/match/select container in branching_types.
+ * Languages whose sole switch node is named "case_statement" (e.g. Bash, ST,
+ * Verilog, Pascal, Ada, VHDL, PL/SQL) omit "switch_statement", so gating
+ * "case_statement" on has_switch_stmt preserves their +1 switch score. */
+static bool is_switch_case_label(const char *kind, bool has_switch_stmt) {
+    if (strcmp(kind, "case_statement") == 0) {
+        return has_switch_stmt;
+    }
+    return strcmp(kind, "case_switch_label") == 0 || strcmp(kind, "switch_case") == 0 ||
+           strcmp(kind, "switch_default") == 0 ||
+           strcmp(kind, "switch_block_statement_group") == 0 ||
+           strcmp(kind, "expression_case") == 0 || strcmp(kind, "type_case") == 0 ||
+           strcmp(kind, "communication_case") == 0 || strcmp(kind, "default_case") == 0 ||
+           strcmp(kind, "match_arm") == 0 || strcmp(kind, "case_clause") == 0 ||
+           strcmp(kind, "when_entry") == 0 || strcmp(kind, "when") == 0 ||
+           strcmp(kind, "match_case") == 0;
+}
+
 // One traversal computing cyclomatic + cognitive + loop-nesting + access-depth
 // metrics. Each frame carries its branch-, loop- and access-nesting depth so
 // every metric (cognitive Campbell penalty, loop_depth polynomial-degree proxy,
@@ -1410,6 +1428,13 @@ void cbm_compute_complexity(TSNode node, const char **branching_types, cbm_compl
     out->max_access_depth = 0;
     if (!branching_types) {
         return;
+    }
+    bool has_switch_stmt = false;
+    for (const char **t = branching_types; *t; t++) {
+        if (strcmp(*t, "switch_statement") == 0) {
+            has_switch_stmt = true;
+            break;
+        }
     }
     struct cx_frame {
         TSNode node;
@@ -1449,8 +1474,10 @@ void cbm_compute_complexity(TSNode node, const char **branching_types, cbm_compl
         }
         if (is_branch) {
             out->cyclomatic++;
-            out->cognitive += 1 + f.bdepth; /* +1 plus nesting penalty (Campbell) */
-            child_b = f.bdepth + 1;
+            if (!is_switch_case_label(kind, has_switch_stmt)) {
+                out->cognitive += 1 + f.bdepth; /* +1 plus nesting penalty (Campbell) */
+                child_b = f.bdepth + 1;
+            }
         }
         /* Only *named* nodes count as loops. In many grammars (Go, C, …) the
          * loop's `for`/`while` keyword is an anonymous child token whose node

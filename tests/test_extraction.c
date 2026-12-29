@@ -14551,6 +14551,56 @@ static char *build_wide_branch_fn(int n) {
     return src;
 }
 
+TEST(complexity_switch_flat_cognitive) {
+    const char *src = "int dispatch_foo(int x) {\n"
+                      "    switch (x) {\n"
+                      "    case 0: return 0;\n"
+                      "    case 1: return 1;\n"
+                      "    case 2: return 2;\n"
+                      "    case 3: return 3;\n"
+                      "    case 4: return 4;\n"
+                      "    case 5: return 5;\n"
+                      "    case 6: return 6;\n"
+                      "    case 7: return 7;\n"
+                      "    case 8: return 8;\n"
+                      "    case 9: return 9;\n"
+                      "    default: return -1;\n"
+                      "    }\n"
+                      "}\n";
+    CBMFileResult *r = extract(src, CBM_LANG_CPP, "t", "foo.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    const CBMDefinition *d = find_def(r, "dispatch_foo");
+    ASSERT_NOT_NULL(d);
+    /* cyclomatic counts switch + each case/default */
+    ASSERT_GTE(d->complexity, 11);
+    /* Sonar/Campbell: entire flat switch is +1 cognitive */
+    ASSERT_EQ(d->cognitive, 1);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(complexity_switch_nested_if_cognitive) {
+    const char *src = "int dispatch_bar(int x, int y) {\n"
+                      "    switch (x) {\n"
+                      "    case 0: return 0;\n"
+                      "    case 1:\n"
+                      "        if (y > 0) return 1;\n"
+                      "        return 2;\n"
+                      "    default: return -1;\n"
+                      "    }\n"
+                      "}\n";
+    CBMFileResult *r = extract(src, CBM_LANG_CPP, "t", "bar.cpp");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    const CBMDefinition *d = find_def(r, "dispatch_bar");
+    ASSERT_NOT_NULL(d);
+    /* switch (+1, depth 0->1) + nested if (+2 = 1+1) = 3 */
+    ASSERT_EQ(d->cognitive, 3);
+    cbm_free_result(r);
+    PASS();
+}
+
 TEST(complexity_wide_body_exceeds_old_stack_cap) {
     char *src = build_wide_branch_fn(WIDE_STMTS);
     ASSERT_NOT_NULL(src);
@@ -25697,6 +25747,8 @@ SUITE(extraction) {
     RUN_TEST(complexity_delegation_receivers_not_recursive_issue876);
     RUN_TEST(complexity_access_depth_and_params);
     RUN_TEST(walk_defs_wide_file_extracts_every_definition);
+    RUN_TEST(complexity_switch_flat_cognitive);
+    RUN_TEST(complexity_switch_nested_if_cognitive);
     RUN_TEST(complexity_wide_body_exceeds_old_stack_cap);
     RUN_TEST(count_branching_wide_body_exceeds_old_stack_cap);
     RUN_TEST(body_tokens_wide_body_samples_from_the_start);
