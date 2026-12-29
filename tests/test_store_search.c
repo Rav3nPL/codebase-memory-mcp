@@ -2167,6 +2167,110 @@ TEST(store_extract_like_hints_escaped_chars) {
     PASS();
 }
 
+TEST(store_extract_like_hints_char_class_and_brace) {
+    char *hints[16];
+    int n;
+
+    n = cbm_extract_like_hints("^useC[a-z]+$", hints, 16);
+    ASSERT_EQ(n, 1);
+    ASSERT_STR_EQ(hints[0], "useC");
+    free(hints[0]);
+
+    n = cbm_extract_like_hints("^use[A-Z]", hints, 16);
+    ASSERT_EQ(n, 1);
+    ASSERT_STR_EQ(hints[0], "use");
+    free(hints[0]);
+
+    n = cbm_extract_like_hints("^use[abc]l", hints, 16);
+    ASSERT_EQ(n, 1);
+    ASSERT_STR_EQ(hints[0], "use");
+    free(hints[0]);
+
+    n = cbm_extract_like_hints("^use[a-z]{1,20}$", hints, 16);
+    ASSERT_EQ(n, 1);
+    ASSERT_STR_EQ(hints[0], "use");
+    free(hints[0]);
+
+    /* POSIX ERE: leading ']' after '[' or '[^' is literal inside the class */
+    n = cbm_extract_like_hints("^foo[]a-z]bar$", hints, 16);
+    ASSERT_EQ(n, 2);
+    ASSERT_STR_EQ(hints[0], "foo");
+    ASSERT_STR_EQ(hints[1], "bar");
+    free(hints[0]);
+    free(hints[1]);
+
+    n = cbm_extract_like_hints("^foo[^]a-z]bar$", hints, 16);
+    ASSERT_EQ(n, 2);
+    ASSERT_STR_EQ(hints[0], "foo");
+    ASSERT_STR_EQ(hints[1], "bar");
+    free(hints[0]);
+    free(hints[1]);
+
+    /* POSIX ERE: '\\' is literal inside [...], so ']' closes the class */
+    n = cbm_extract_like_hints("^foo[\\]bar$", hints, 16);
+    ASSERT_EQ(n, 2);
+    ASSERT_STR_EQ(hints[0], "foo");
+    ASSERT_STR_EQ(hints[1], "bar");
+    free(hints[0]);
+    free(hints[1]);
+
+    /* Brace quantifier skipped so {10,20} never emits "10,20" */
+    n = cbm_extract_like_hints("^foo{10,20}bar$", hints, 16);
+    ASSERT_EQ(n, 2);
+    ASSERT_STR_EQ(hints[0], "foo");
+    ASSERT_STR_EQ(hints[1], "bar");
+    free(hints[0]);
+    free(hints[1]);
+
+    PASS();
+}
+
+TEST(store_search_char_class_and_quantifier) {
+    cbm_store_t *s = cbm_store_open_memory();
+    ASSERT_NOT_NULL(s);
+    ASSERT_EQ(cbm_store_upsert_project(s, "test", "/tmp/test"), CBM_STORE_OK);
+
+    const char *names[] = {"useAlpha", "useBeta", "useClipboard"};
+    for (int i = 0; i < 3; i++) {
+        cbm_node_t node = {.project = "test",
+                           .label = "Function",
+                           .name = names[i],
+                           .qualified_name = names[i],
+                           .file_path = "hooks.ts"};
+        ASSERT_TRUE(cbm_store_upsert_node(s, &node) > 0);
+    }
+
+    cbm_search_output_t out = {0};
+    cbm_search_params_t p1 = {
+        .project = "test", .name_pattern = "^useC[a-z]+$", .min_degree = -1, .max_degree = -1};
+    ASSERT_EQ(cbm_store_search(s, &p1, &out), CBM_STORE_OK);
+    ASSERT_EQ(out.count, 1);
+    ASSERT_STR_EQ(out.results[0].node.name, "useClipboard");
+    cbm_store_search_free(&out);
+
+    cbm_search_params_t p2 = {
+        .project = "test", .name_pattern = "^use[A-Z]", .min_degree = -1, .max_degree = -1};
+    ASSERT_EQ(cbm_store_search(s, &p2, &out), CBM_STORE_OK);
+    ASSERT_EQ(out.count, 3);
+    cbm_store_search_free(&out);
+
+    cbm_search_params_t p3 = {
+        .project = "test", .name_pattern = "^use[abc]l", .min_degree = -1, .max_degree = -1};
+    ASSERT_EQ(cbm_store_search(s, &p3, &out), CBM_STORE_OK);
+    /* store search regex is case-insensitive: matches useAlpha and useClipboard */
+    ASSERT_EQ(out.count, 2);
+    cbm_store_search_free(&out);
+
+    cbm_search_params_t p4 = {
+        .project = "test", .name_pattern = "^use[a-z]{1,20}$", .min_degree = -1, .max_degree = -1};
+    ASSERT_EQ(cbm_store_search(s, &p4, &out), CBM_STORE_OK);
+    ASSERT_EQ(out.count, 3);
+    cbm_store_search_free(&out);
+
+    cbm_store_close(s);
+    PASS();
+}
+
 /* ── Case helper edge cases ────────────────────────────────────── */
 
 TEST(store_ensure_case_insensitive_null) {
@@ -2637,6 +2741,8 @@ SUITE(store_search) {
     RUN_TEST(store_extract_like_hints_complex_multi_segment);
     RUN_TEST(store_extract_like_hints_max_out_limit);
     RUN_TEST(store_extract_like_hints_escaped_chars);
+    RUN_TEST(store_extract_like_hints_char_class_and_brace);
+    RUN_TEST(store_search_char_class_and_quantifier);
     RUN_TEST(store_ensure_case_insensitive_null);
     RUN_TEST(store_ensure_case_insensitive_already_ci);
     RUN_TEST(store_ensure_case_insensitive_plain);

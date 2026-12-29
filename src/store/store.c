@@ -7224,9 +7224,27 @@ int cbm_extract_like_hints(const char *pattern, char **out, int max_out) {
     char buf[CBM_SZ_256];
     int blen = 0;
 
+    bool in_class = false;
+    bool in_brace = false;
+
     int i = 0;
     while (pattern[i]) {
         char ch = pattern[i];
+        if (in_class) {
+            /* POSIX ERE: '\' is literal inside [...], only ']' closes it */
+            if (ch == ']') {
+                in_class = false;
+            }
+            i++;
+            continue;
+        }
+        if (in_brace) {
+            if (ch == '}') {
+                in_brace = false;
+            }
+            i++;
+            continue;
+        }
         switch (ch) {
         case '\\':
             /* Escaped char — the next char is literal */
@@ -7258,6 +7276,18 @@ int cbm_extract_like_hints(const char *pattern, char **out, int max_out) {
             }
             blen = 0;
             i++;
+            if (ch == '[') {
+                /* POSIX ERE: optional leading '^' and immediate ']' are literal */
+                in_class = true;
+                if (pattern[i] == '^') {
+                    i++;
+                }
+                if (pattern[i] == ']') {
+                    i++;
+                }
+            } else if (ch == '{') {
+                in_brace = true;
+            }
             break;
         default:
             if (blen < (int)sizeof(buf) - SKIP_ONE) {
