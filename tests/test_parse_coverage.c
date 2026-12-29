@@ -1933,6 +1933,7 @@ TEST(cpp_pointer_to_member_qt_macro_typedef_and_calls_not_partial) {
         "struct Box {\n"
         "    Box &operator=(const Box &rhs) { return *this; }\n"
         "    void assign_and_sort(const Box &rhs, T &x) {\n"
+        "        using Ns::foo, Ns::bar;\n"
         "        operator=(rhs);\n"
         "        x.sort(typename T::Order());\n"
         "        void *elem = nullptr;\n"

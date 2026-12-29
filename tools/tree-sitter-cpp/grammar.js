@@ -893,11 +893,11 @@ module.exports = grammar(C, {
       repeat($.attribute_declaration),
       'using',
       optional(choice('namespace', 'enum')),
-      choice(
+      commaSep1(choice(
         $.identifier,
         $.qualified_identifier,
         $.splice_type_specifier,
-      ),
+      )),
       ';',
     ),
 
