@@ -1826,6 +1826,24 @@ static void emit_unresolved_call(GoLSPContext *ctx, const char *expr_text, const
     go_emit_unresolved(ctx, expr_text, reason, false, site);
 }
 
+static void go_resolve_value_ref_expr(GoLSPContext *ctx, TSNode expr, bool emit_unresolved) {
+    const char *kind = ts_node_type(expr);
+    if (strcmp(kind, "identifier") != 0 && strcmp(kind, "selector_expression") != 0 &&
+        strcmp(kind, "parenthesized_expression") != 0)
+        return;
+    const char *target = go_exact_callable_target(ctx, expr);
+    char *source_name = lsp_node_text(ctx, expr);
+    if (target) {
+        emit_resolved_reference(ctx, target, source_name, expr);
+    } else if (emit_unresolved && strcmp(kind, "identifier") == 0 && source_name &&
+               !cbm_scope_contains(ctx->current_scope, source_name)) {
+        /* The per-file registry cannot see an unqualified function from
+         * another file in the same Go package. Preserve the exact source
+         * occurrence for the metadata-only project pass. */
+        emit_unresolved_reference(ctx, source_name, expr);
+    }
+}
+
 /* Only direct argument expressions are candidates. Descending into a
  * conditional/map/index expression would promote its constituent names even
  * though the runtime callable is not statically unique. */
@@ -1835,21 +1853,27 @@ static void go_resolve_value_references_at(GoLSPContext *ctx, TSNode call) {
         return;
     uint32_t count = ts_node_named_child_count(args);
     for (uint32_t i = 0; i < count; i++) {
-        TSNode arg = ts_node_named_child(args, i);
-        const char *kind = ts_node_type(arg);
-        if (strcmp(kind, "identifier") != 0 && strcmp(kind, "selector_expression") != 0 &&
-            strcmp(kind, "parenthesized_expression") != 0)
-            continue;
-        const char *target = go_exact_callable_target(ctx, arg);
-        char *source_name = lsp_node_text(ctx, arg);
-        if (target) {
-            emit_resolved_reference(ctx, target, source_name, arg);
-        } else if (strcmp(kind, "identifier") == 0 && source_name &&
-                   !cbm_scope_contains(ctx->current_scope, source_name)) {
-            /* The per-file registry cannot see an unqualified function from
-             * another file in the same Go package. Preserve the exact source
-             * occurrence for the metadata-only project pass. */
-            emit_unresolved_reference(ctx, source_name, arg);
+        go_resolve_value_ref_expr(ctx, ts_node_named_child(args, i), true);
+    }
+}
+
+static void go_resolve_composite_literal_refs(GoLSPContext *ctx, TSNode comp) {
+    TSNode body = ts_node_child_by_field_name(comp, "body", 4);
+    if (ts_node_is_null(body))
+        return;
+    uint32_t count = ts_node_named_child_count(body);
+    for (uint32_t i = 0; i < count; i++) {
+        TSNode elem = ts_node_named_child(body, i);
+        const char *ek = ts_node_type(elem);
+        TSNode val_elem = {0};
+        if (strcmp(ek, "keyed_element") == 0 && ts_node_named_child_count(elem) >= 2) {
+            val_elem = ts_node_named_child(elem, 1);
+        } else if (strcmp(ek, "literal_element") == 0) {
+            val_elem = elem;
+        }
+        if (!ts_node_is_null(val_elem) && strcmp(ts_node_type(val_elem), "literal_element") == 0 &&
+            ts_node_named_child_count(val_elem) == 1) {
+            go_resolve_value_ref_expr(ctx, ts_node_named_child(val_elem, 0), false);
         }
     }
 }
@@ -1926,6 +1950,10 @@ static void resolve_calls_in_node_inner(GoLSPContext *ctx, TSNode node) {
         strcmp(kind, "expression_switch_statement") == 0 ||
         strcmp(kind, "type_switch_statement") == 0 || strcmp(kind, "select_statement") == 0) {
         go_invalidate_control_flow_aliases(ctx, node, 0);
+    }
+
+    if (strcmp(kind, "composite_literal") == 0) {
+        go_resolve_composite_literal_refs(ctx, node);
     }
 
     // Resolve call expressions

@@ -1964,6 +1964,75 @@ TEST(golsp_local_shadows_import) {
     PASS();
 }
 
+TEST(golsp_composite_literal_callable_ref) {
+    const char *src = "package app\n"
+                      "type Limiter struct{}\n"
+                      "func (l *Limiter) allow() bool { return true }\n"
+                      "type Deps struct{ Check func() bool }\n"
+                      "func register(d Deps) {}\n"
+                      "func main() {\n"
+                      "    lim := &Limiter{}\n"
+                      "    register(Deps{Check: lim.allow})\n"
+                      "}\n";
+    CBMFileResult *r = extract_go(src);
+    ASSERT_NOT_NULL(r);
+
+    int found = 0;
+    for (int i = 0; i < r->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+        if (rc->kind == CBM_RESOLVED_CALL_REFERENCE && rc->caller_qn &&
+            strstr(rc->caller_qn, "main") && rc->callee_qn &&
+            strstr(rc->callee_qn, "Limiter.allow")) {
+            found++;
+        }
+    }
+    if (found != 1) {
+        printf("  expected 1 CBM_RESOLVED_CALL_REFERENCE main -> Limiter.allow, got %d (total %d)\n",
+               found, r->resolved_calls.count);
+        for (int i = 0; i < r->resolved_calls.count; i++) {
+            const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+            printf("    kind=%d %s -> %s [%s %.2f]\n", (int)rc->kind,
+                   rc->caller_qn ? rc->caller_qn : "(null)",
+                   rc->callee_qn ? rc->callee_qn : "(null)", rc->strategy ? rc->strategy : "(null)",
+                   rc->confidence);
+        }
+    }
+    ASSERT_EQ(found, 1);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(golsp_composite_literal_unkeyed_callable_ref) {
+    const char *src = "package app\n"
+                      "type Worker struct{}\n"
+                      "func (w *Worker) run() {}\n"
+                      "func helper() {}\n"
+                      "func submit(fns []func()) {}\n"
+                      "func main() {\n"
+                      "    w := &Worker{}\n"
+                      "    submit([]func(){w.run, helper})\n"
+                      "}\n";
+    CBMFileResult *r = extract_go(src);
+    ASSERT_NOT_NULL(r);
+
+    int found_method = 0;
+    int found_func = 0;
+    for (int i = 0; i < r->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+        if (rc->kind == CBM_RESOLVED_CALL_REFERENCE && rc->caller_qn &&
+            strstr(rc->caller_qn, "main") && rc->callee_qn) {
+            if (strstr(rc->callee_qn, "Worker.run"))
+                found_method++;
+            if (strstr(rc->callee_qn, "helper"))
+                found_func++;
+        }
+    }
+    ASSERT_EQ(found_method, 1);
+    ASSERT_EQ(found_func, 1);
+    cbm_free_result(r);
+    PASS();
+}
+
 /* ── Suite ─────────────────────────────────────────────────────── */
 
 SUITE(go_lsp) {
@@ -2085,4 +2154,8 @@ SUITE(go_lsp) {
 
     /* Local variable shadowing imported package name (#2032) */
     RUN_TEST(golsp_local_shadows_import);
+
+    /* Callable value references inside composite literals */
+    RUN_TEST(golsp_composite_literal_callable_ref);
+    RUN_TEST(golsp_composite_literal_unkeyed_callable_ref);
 }
