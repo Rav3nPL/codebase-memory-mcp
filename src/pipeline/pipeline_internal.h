@@ -3132,8 +3132,12 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      ANY->METHOD linking, C++ std::* method_not_found veto, C++17
  *      comma-separated using and PostgreSQL DO $$ blocks. Indexes built before
  *      rebuild once on upgrade (preserving ADRs).
+ *  109: Rust: a macro_rules! invocation expands only the arm its arguments match,
+ *      substitutes them, and calls in the expansion carry the invocation's site
+ *      (rust_lsp.c). An index built without this misses those edges and holds
+ *      wrong-arm ones, so it rebuilds once on upgrade.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 108 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 109 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;

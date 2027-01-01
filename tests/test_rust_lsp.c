@@ -1539,6 +1539,73 @@ TEST(rustlsp_direct_macro_rules_call_uses_invocation_site) {
     PASS();
 }
 
+/* Calls to `leaf` from `run`: semantic records and injected carriers. */
+static void count_calls(const CBMFileResult *result, const char *leaf, int *semantic,
+                        int *carriers) {
+    *semantic = 0;
+    *carriers = 0;
+    for (int i = 0; i < result->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &result->resolved_calls.items[i];
+        if (rc->callee_qn && strstr(rc->callee_qn, leaf))
+            (*semantic)++;
+    }
+    for (int i = 0; i < result->calls.count; i++) {
+        const CBMCall *call = &result->calls.items[i];
+        if (call->callee_name && strstr(call->callee_name, leaf))
+            (*carriers)++;
+    }
+}
+
+/* The invocation arguments select the arm; other arms are not code that runs. */
+TEST(rustlsp_macro_rules_expands_only_the_matching_arm) {
+    CBMFileResult *result = extract_rust(
+        "macro_rules! ctl { (start) => {{ start_it() }}; (stop) => {{ stop_it() }}; }\n"
+        "fn start_it() {}\n"
+        "fn stop_it() {}\n"
+        "fn run() { ctl!(stop); }\n");
+    ASSERT_NOT_NULL(result);
+    int start_sem, start_car, stop_sem, stop_car;
+    count_calls(result, "start_it", &start_sem, &start_car);
+    count_calls(result, "stop_it", &stop_sem, &stop_car);
+    cbm_free_result(result);
+    ASSERT_EQ(start_sem, 0);
+    ASSERT_EQ(start_car, 0);
+    ASSERT_EQ(stop_sem, 1);
+    ASSERT_EQ(stop_car, 1);
+    PASS();
+}
+
+TEST(rustlsp_macro_rules_no_matching_arm_expands_nothing) {
+    CBMFileResult *result = extract_rust("macro_rules! ctl { (start) => {{ start_it() }}; }\n"
+                                         "fn start_it() {}\n"
+                                         "fn run() { ctl!(halt); }\n");
+    ASSERT_NOT_NULL(result);
+    int sem, car;
+    count_calls(result, "start_it", &sem, &car);
+    cbm_free_result(result);
+    ASSERT_EQ(sem, 0);
+    ASSERT_EQ(car, 0);
+    PASS();
+}
+
+TEST(rustlsp_macro_rules_substitutes_metavars) {
+    CBMFileResult *result = extract_rust("macro_rules! invoke { ($f:ident) => {{ $f() }}; }\n"
+                                         "macro_rules! pass { ($e:expr) => {{ $e }}; }\n"
+                                         "fn helper() {}\n"
+                                         "fn bar() {}\n"
+                                         "fn run() { invoke!(helper); pass!(bar()); }\n");
+    ASSERT_NOT_NULL(result);
+    int helper_sem, helper_car, bar_sem, bar_car;
+    count_calls(result, "helper", &helper_sem, &helper_car);
+    count_calls(result, "bar", &bar_sem, &bar_car);
+    cbm_free_result(result);
+    ASSERT_EQ(helper_sem, 1);
+    ASSERT_EQ(helper_car, 1);
+    ASSERT_EQ(bar_sem, 1);
+    ASSERT_EQ(bar_car, 1);
+    PASS();
+}
+
 /* Ordinary parser-backed calls need occurrence spans too. Without them, two
  * same-leaf method calls in one caller both join the first Rust semantic
  * record even though tree-sitter produced two distinct CBMCall sites. */
@@ -7912,6 +7979,9 @@ void suite_rust_lsp(void) {
     RUN_TEST(rustlsp_nested_macro_scope_does_not_leak);
     RUN_TEST(rustlsp_nested_macro_rules_call_does_not_inherit_outer_site_map);
     RUN_TEST(rustlsp_direct_macro_rules_call_uses_invocation_site);
+    RUN_TEST(rustlsp_macro_rules_expands_only_the_matching_arm);
+    RUN_TEST(rustlsp_macro_rules_no_matching_arm_expands_nothing);
+    RUN_TEST(rustlsp_macro_rules_substitutes_metavars);
     RUN_TEST(rustlsp_ordinary_same_leaf_calls_join_by_exact_site);
     RUN_TEST(rustlsp_crossfile_free_function);
 

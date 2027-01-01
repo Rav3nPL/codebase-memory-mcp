@@ -3527,9 +3527,8 @@ static void rust_emit_operator_call(RustLSPContext *ctx, const CBMType *recv, co
          * extractor produced no CBMCall to pair with the resolved_call above.
          * Inject one so the pipeline emits the CALLS edge. Inside a built-in
          * expression macro rust_emit_resolved_call already injects through
-         * inject_syn_calls; outside it, inject explicitly. Generated
-         * macro_rules! source has no faithful mapped site and stays semantic
-         * only. */
+         * inject_syn_calls; outside it, inject explicitly. Text with no
+         * mapped site stays semantic only. */
         if (mapped && ctx->inject_syn_calls == 0)
             rust_inject_syn_call(ctx, m->qualified_name);
         ctx->emit_site_start_byte = saved_start;
@@ -4157,9 +4156,11 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     /* Extract the invocation argument text. */
     const char *inv_args = NULL;
     int inv_args_len = 0;
-    if (!ts_node_is_null(invocation)) {
-        TSNode args_tt = ts_node_child_by_field_name(invocation, "arguments", 9);
-        if (!ts_node_is_null(args_tt)) {
+    /* The grammar has no `arguments` field here: the list is a token_tree child. */
+    uint32_t inv_children = ts_node_is_null(invocation) ? 0 : ts_node_child_count(invocation);
+    for (uint32_t i = 0; i < inv_children; i++) {
+        TSNode args_tt = ts_node_child(invocation, i);
+        if (strcmp(ts_node_type(args_tt), "token_tree") == 0) {
             char *at = cbm_node_text(ctx->arena, args_tt, ctx->source);
             if (at) {
                 rust_macro_strip_outer(at, (int)strlen(at), &inv_args, &inv_args_len);
@@ -4181,10 +4182,6 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
             hit = r;
             break;
         }
-        /* Fall back to first-rule match without arg substitution if
-         * the pattern doesn't match — still expand to walk the body. */
-        if (!hit)
-            hit = r;
     }
     if (!hit || !hit->transcriber_text || hit->transcriber_len <= 0)
         return;
@@ -5784,8 +5781,8 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
         uint32_t saved_macro_origin = ctx->macro_origin_byte;
         bool saved_macro_origin_valid = ctx->macro_origin_valid;
         /* A mapped macro-argument wrapper still identifies an exact original
-         * occurrence; generated macro_rules! transcribers deliberately do not
-         * map and therefore inherit the invocation that established them. */
+         * occurrence; generated macro_rules! text maps to the direct
+         * invocation's span or inherits the invocation that established it. */
         if (mapped) {
             ctx->macro_origin_byte = mapped_start;
             ctx->macro_origin_valid = true;
