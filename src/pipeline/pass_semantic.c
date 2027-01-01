@@ -887,11 +887,13 @@ int cbm_pipeline_pass_semantic(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *f
         const char **imp_vals = NULL;
         int imp_count = 0;
         /* JS/TS: the map that the parallel route takes. The one built here reads a path
-         * (`./types`) as a name, so a renamed base class was looked for by its new name. */
+         * (`./types`) as a name, so a renamed base class was looked for by its new name.
+         * Python/Kotlin too: that map keeps external imports, which the resolver weighs. */
         const CBMLanguage lang = files[i].language;
-        const bool script =
-            lang == CBM_LANG_JAVASCRIPT || lang == CBM_LANG_TYPESCRIPT || lang == CBM_LANG_TSX;
-        if (script) {
+        const bool shared_map = lang == CBM_LANG_PYTHON || lang == CBM_LANG_KOTLIN ||
+                                lang == CBM_LANG_JAVASCRIPT || lang == CBM_LANG_TYPESCRIPT ||
+                                lang == CBM_LANG_TSX;
+        if (shared_map) {
             cbm_pxc_build_import_map(ctx->gbuf, ctx->python_packages, ctx->project_name, rel, lang,
                                      result, &imp_keys, &imp_vals, &imp_count);
         } else {
@@ -921,7 +923,7 @@ int cbm_pipeline_pass_semantic(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *f
 
         free(module_qn);
         cbm_pipeline_php_vendor_names_free(&php_vendor);
-        if (script) {
+        if (shared_map) {
             cbm_pxc_free_import_map(imp_keys, imp_vals, imp_count);
         } else {
             free_import_map(imp_keys, imp_vals, imp_count);
