@@ -3926,6 +3926,9 @@ bool cbm_js_binding_contradicts(const cbm_registry_t *r, CBMLanguage lang, const
     return !same_file || !same_module_candidate(r, res->qualified_name, len, producer);
 }
 
+static const char *qualified_suffix_match(const qn_array_t *arr, const char *callee_name,
+                                          const cbm_registry_t *skip_members_of);
+
 /* Strategy 2: Same-module match. Scoring elsewhere retains the raw file QN. */
 /* Under an index file's scope (`index_scope`: the directory, which sibling
  * files and packages share) a candidate stands only when this index file made
@@ -3962,14 +3965,15 @@ static cbm_resolution_t resolve_same_module(const cbm_registry_t *r, const char 
     }
     stored_key = same_module_owned(r, module_qn, scope_len, callee_name, index_scope, file_lang);
     if (!stored_key && suffix && suffix[0]) {
-        /* A `::`-qualified callee (`submod::update`, `ns::helper`) names a
-         * different scope unless prefixed with `self::` or `Self::`; skip the
-         * bare-suffix fallback so it falls through to qualified_suffix. */
+        /* A `::`-qualified callee (`submod::update`, `ns::helper`) that a definition's
+         * path answers is left to qualified_suffix, not bound to the bare name here.
+         * `self::` / `Self::` name this module. */
         const char *colons = callee_name ? strstr(callee_name, "::") : NULL;
         bool qualified_scope = colons && colons < suffix &&
                                strncmp(callee_name, "self::", sizeof("self::") - SKIP_ONE) != 0 &&
                                strncmp(callee_name, "Self::", sizeof("Self::") - SKIP_ONE) != 0;
-        if (!qualified_scope)
+        const qn_array_t *named = qualified_scope ? cbm_ht_get(r->by_name, suffix) : NULL;
+        if (!named || !qualified_suffix_match(named, callee_name, NULL))
             stored_key = same_module_owned(r, module_qn, scope_len, suffix, index_scope, file_lang);
     }
     if (stored_key)
@@ -4252,7 +4256,7 @@ static bool receiver_chain_admits(const cbm_registry_t *r, const char *callee_na
                        root_end[0] == ':' && root_end[1] == ':';
     bool rust_ext_scope = lang == CBM_LANG_RUST && root_end > root &&
                           (*root < 'A' || *root > 'Z') && root_end[0] == ':' &&
-                          root_end[1] == ':' &&
+                          root_end[1] == ':' && strstr(root_end + PAIR_LEN, "::") &&
                           !((root_end - root == 4 && strncmp(root, "self", 4) == 0) ||
                             (root_end - root == 5 && strncmp(root, "super", 5) == 0) ||
                             (root_end - root == 5 && strncmp(root, "crate", 5) == 0));
