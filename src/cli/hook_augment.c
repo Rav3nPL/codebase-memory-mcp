@@ -2383,7 +2383,8 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                  "%s. Router: scout=Tier 1 quick, verify=Tier 2 verification, auditor=Tier 3 "
                  "full graph verification. Coverage invariant for every tier: call "
                  "check_index_coverage for every file relied on; if incomplete, read the "
-                 "reported missed lines directly and qualify conclusions. For structural "
+                 "reported missed lines directly and qualify conclusions (unresolved_calls "
+                 "reports a count only; diagnostics=full gives the call lines). For structural "
                  "code discovery use search_graph, then trace_path, then get_code_snippet; "
                  "use query_graph or get_architecture for broader structure. Use grep, glob, "
                  "and file reads for literals, configs, non-code files, and verification.%s",
@@ -2396,7 +2397,8 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                  "Active tier: %s. Router: scout=Tier 1 quick, verify=Tier 2 verification, "
                  "auditor=Tier 3 full graph verification. Coverage invariant for every tier: "
                  "call check_index_coverage for every file relied on; if incomplete, read the "
-                 "reported missed lines directly and qualify conclusions. Use search_graph, "
+                 "reported missed lines directly and qualify conclusions (unresolved_calls "
+                 "reports a count only; diagnostics=full gives the call lines). Use search_graph, "
                  "trace_path, and get_code_snippet first; use grep for "
                  "literals, configs, non-code files, and verification.%s",
                  scope, index_guidance, tier, cli_hint);

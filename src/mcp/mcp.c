@@ -653,7 +653,8 @@ static const tool_def_t TOOLS[] = {
 
     {"trace_path",
      "Trace callers/callees, data flow, or cross-service paths. Defaults exclude tests and "
-     "resolver evidence. Rows keep qn/hop with explicit totals, relations, and continuations.",
+     "resolver evidence. Rows keep qn/hop with explicit totals, relations, and continuations; "
+     "via=reference: passed as value.",
      "{\"type\":\"object\",\"properties\":{\"function_name\":{\"type\":\"string\"}"
      "," MCP_READ_PROJECT_PROP
      ",\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\","
@@ -669,7 +670,8 @@ static const tool_def_t TOOLS[] = {
      "\"mode\":{"
      "\"type\":\"string\",\"enum\":[\"calls\",\"data_flow\",\"cross_service\",\"topology\","
      "\"deploy\",\"run\"],"
-     "\"default\":\"calls\",\"description\":\"calls; argument-aware data_flow; service edges; "
+     "\"default\":\"calls\",\"description\":\"calls; argument-aware "
+     "data_flow; service edges; "
      "topology: infra objects, routes, controllers (from a Resource/Route); deploy: what CI "
      "jobs and scripts run and deploy; run: what a Service runs (image, Dockerfile, program, "
      "env).\"},"
@@ -828,8 +830,9 @@ static const tool_def_t TOOLS[] = {
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}}}"},
 
     {"check_index_coverage",
-     "Best-effort exact-path/scope coverage and freshness; needs paths/scopes. full diagnostics "
-     "adds raw detail. Clean is not proof of completeness.",
+     "Best-effort exact-path/scope coverage and freshness; needs paths/scopes. "
+     "unresolved_calls: counts; full diagnostics adds lines, detail. "
+     "Clean is not proof of completeness.",
      "{\"type\":\"object\",\"properties\":{" MCP_READ_PROJECT_PROP ","
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
      "\"path_limit\":{\"type\":\"integer\",\"default\":20,\"minimum\":1,\"maximum\":128},"
@@ -11178,6 +11181,42 @@ static const cbm_edge_info_t *trace_predecessor_edge(const trace_edge_context_t 
     return best;
 }
 
+/* True when every edge that can precede this row is CALL_REFERENCE: the function
+ * is only passed as a value on this path, never shown to be called. */
+static bool trace_reference_only(const trace_edge_context_t *ctx, const cbm_node_hop_t *hop_node) {
+    if (!ctx || !ctx->full || !hop_node || hop_node->hop <= 0) {
+        return false;
+    }
+    bool referenced = false;
+    for (int e = 0; e < ctx->full->edge_count; e++) {
+        const cbm_edge_info_t *edge = &ctx->full->edges[e];
+        int64_t row_end = ctx->inbound ? edge->source_id : edge->target_id;
+        int64_t predecessor = ctx->inbound ? edge->target_id : edge->source_id;
+        if (row_end != hop_node->node.id ||
+            !(hop_node->hop == 1 ? trace_root_contains(ctx, predecessor)
+                                 : trace_hop_for_node(ctx, predecessor) == hop_node->hop - 1)) {
+            continue;
+        }
+        if (!edge->type || strcmp(edge->type, "CALL_REFERENCE") != 0) {
+            return false;
+        }
+        referenced = true;
+    }
+    return referenced;
+}
+
+/* The `via` column exists only when some visible row needs it. */
+static bool trace_has_reference_rows(const cbm_traverse_result_t *tr, bool include_tests,
+                                     const trace_edge_context_t *edge_ctx) {
+    for (int i = 0; i < tr->visited_count; i++) {
+        if ((include_tests || !trace_node_is_test(&tr->visited[i].node)) &&
+            trace_reference_only(edge_ctx, &tr->visited[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Return the serialized argument-expression array from the selected canonical
  * predecessor edge. The returned slice is borrowed from properties_json. */
 static const char *trace_edge_args(const cbm_edge_info_t *edge, size_t *out_len) {
@@ -11943,7 +11982,7 @@ static void bfs_to_toon_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
         }
         visible++;
     }
-    const char *cols[7] = {"qn", "hop"};
+    const char *cols[8] = {"qn", "hop"};
     int ncols = 2;
     if (risk_labels) {
         cols[ncols++] = "risk";
@@ -11958,6 +11997,10 @@ static void bfs_to_toon_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
     }
     if (data_flow) {
         cols[ncols++] = "args";
+    }
+    bool via = trace_has_reference_rows(tr, include_tests, edge_ctx);
+    if (via) {
+        cols[ncols++] = "via";
     }
     cbm_tree_table_header(sb, key, visible, cols, ncols);
     for (int i = 0; i < tr->visited_count; i++) {
@@ -12010,6 +12053,10 @@ static void bfs_to_toon_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
                     cbm_tree_cell_str(sb, "", false);
                 }
             }
+        }
+        if (via) {
+            cbm_tree_cell_str(
+                sb, trace_reference_only(edge_ctx, &tr->visited[i]) ? "reference" : "-", false);
         }
         cbm_tree_row_end(sb);
     }
@@ -13086,6 +13133,10 @@ static yyjson_mut_val *bfs_to_tree_json(yyjson_mut_doc *doc, cbm_traverse_result
     if (data_flow) {
         yyjson_mut_arr_add_str(doc, cols, "args");
     }
+    bool via = trace_has_reference_rows(tr, include_tests, edge_ctx);
+    if (via) {
+        yyjson_mut_arr_add_str(doc, cols, "via");
+    }
     yyjson_mut_obj_add_val(doc, leg, "cols", cols);
     yyjson_mut_val *groups = yyjson_mut_arr(doc);
     yyjson_mut_val *cur_rows = NULL;
@@ -13168,6 +13219,10 @@ static yyjson_mut_val *bfs_to_tree_json(yyjson_mut_doc *doc, cbm_traverse_result
                 }
             }
         }
+        if (via) {
+            yyjson_mut_arr_add_str(
+                doc, row, trace_reference_only(edge_ctx, &tr->visited[i]) ? "reference" : "-");
+        }
         yyjson_mut_arr_add_val(cur_rows, row);
     }
     free(cur_group);
@@ -13202,12 +13257,13 @@ static void bfs_to_tree_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
         }
         visible++;
     }
+    bool via = trace_has_reference_rows(tr, include_tests, edge_ctx);
     char buf[CBM_SZ_256];
     snprintf(buf, sizeof(buf),
-             "%s: %d  (rows: name hop%s%s; qn = group prefix empty ? "
+             "%s: %d  (rows: name hop%s%s%s; qn = group prefix empty ? "
              "name : prefix + \".\" + name; \"\" marks empty prefix)\n",
              key, visible, include_tests ? " test" : "",
-             include_evidence ? " strategy confidence" : "");
+             include_evidence ? " strategy confidence" : "", via ? " via" : "");
     cbm_sb_append(sb, buf);
     cbm_node_hop_t *ordered = visible > 0 ? malloc((size_t)visible * sizeof(*ordered)) : NULL;
     bool ordered_owned = ordered != NULL;
@@ -13266,6 +13322,10 @@ static void bfs_to_tree_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
              * a ragged table is worse to parse than an explicit "-". */
             cbm_tree_cell_str(sb, "-", false);
             cbm_tree_cell_str(sb, "-", false);
+        }
+        if (via) {
+            cbm_tree_cell_str(sb, trace_reference_only(edge_ctx, &ordered[i]) ? "reference" : "-",
+                              false);
         }
         cbm_tree_row_end(sb);
     }
@@ -13996,6 +14056,9 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
 
     bool data_flow = mode && strcmp(mode, "data_flow") == 0;
     bool need_edge_data = data_flow || include_evidence;
+    for (int i = 0; i < edge_type_count; i++) {
+        need_edge_data = need_edge_data || strcmp(edge_types[i], "CALL_REFERENCE") == 0;
+    }
     int edge_data_limit = need_edge_data ? MCP_BFS_LIMIT_MAX : 0;
 
     (void)sel; /* union across all same-name nodes — see bfs_union_same_name (#546) */

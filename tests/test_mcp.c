@@ -9891,6 +9891,25 @@ TEST(tool_trace_default_includes_call_reference) {
     ASSERT_NOT_NULL(text);
     ASSERT_EQ(callers, 1);
     ASSERT_NOT_NULL(strstr(text, "passerQz"));
+    ASSERT_NOT_NULL(strstr(text, "\"via\""));
+    ASSERT_NOT_NULL(strstr(text, "\"reference\""));
+    free(text);
+
+    char *tree = cbm_mcp_handle_tool(srv, "trace_path",
+                                     "{\"project\":\"tom\",\"function_name\":\"passedQz\","
+                                     "\"direction\":\"inbound\"}");
+    ASSERT_NOT_NULL(tree);
+    ASSERT_NOT_NULL(strstr(tree, "via"));
+    ASSERT_NOT_NULL(strstr(tree, "reference"));
+    free(tree);
+
+    /* A caller that also calls it is a plain row, and no via column appears. */
+    cbm_edge_t call = {.project = "tom", .source_id = passer, .target_id = passed, .type = "CALLS"};
+    ASSERT_GT(cbm_store_insert_edge(store, &call), 0);
+    text = tom_trace(srv, "passedQz", &callers);
+    ASSERT_NOT_NULL(text);
+    ASSERT_EQ(callers, 1);
+    ASSERT_NULL(strstr(text, "\"via\""));
     free(text);
     cbm_mcp_server_free(srv);
     PASS();
