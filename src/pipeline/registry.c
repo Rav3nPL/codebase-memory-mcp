@@ -3927,7 +3927,7 @@ bool cbm_js_binding_contradicts(const cbm_registry_t *r, CBMLanguage lang, const
 }
 
 static const char *qualified_suffix_match(const qn_array_t *arr, const char *callee_name,
-                                          const cbm_registry_t *skip_members_of);
+                                          const cbm_registry_t *skip_members_of, bool *ambiguous);
 
 /* Strategy 2: Same-module match. Scoring elsewhere retains the raw file QN. */
 /* Under an index file's scope (`index_scope`: the directory, which sibling
@@ -3973,7 +3973,8 @@ static cbm_resolution_t resolve_same_module(const cbm_registry_t *r, const char 
                                strncmp(callee_name, "self::", sizeof("self::") - SKIP_ONE) != 0 &&
                                strncmp(callee_name, "Self::", sizeof("Self::") - SKIP_ONE) != 0;
         const qn_array_t *named = qualified_scope ? cbm_ht_get(r->by_name, suffix) : NULL;
-        if (!named || !qualified_suffix_match(named, callee_name, NULL))
+        bool ambiguous = false;
+        if (!named || (!qualified_suffix_match(named, callee_name, NULL, &ambiguous) && !ambiguous))
             stored_key = same_module_owned(r, module_qn, scope_len, suffix, index_scope, file_lang);
     }
     if (stored_key)
@@ -4092,7 +4093,7 @@ static bool object_twin_of(const char *fenced, const char *plain) {
 }
 
 static const char *qualified_suffix_match(const qn_array_t *arr, const char *callee_name,
-                                          const cbm_registry_t *skip_members_of) {
+                                          const cbm_registry_t *skip_members_of, bool *ambiguous) {
     /* Normalize "::" → "." so the tail composes with dotted candidate QNs. */
     char dotted[CBM_SZ_512];
     size_t w = 0;
@@ -4130,6 +4131,9 @@ static const char *qualified_suffix_match(const qn_array_t *arr, const char *cal
             continue;
         }
         if (second) {
+            if (ambiguous) {
+                *ambiguous = true;
+            }
             return NULL; /* ambiguous — more than two qualified tails match */
         }
         if (match) {
@@ -4150,6 +4154,9 @@ static const char *qualified_suffix_match(const qn_array_t *arr, const char *cal
     }
     if (object_twin_of(match, second)) {
         return match;
+    }
+    if (ambiguous) {
+        *ambiguous = true;
     }
     return NULL; /* ambiguous — more than one qualified tail matches */
 }
@@ -5113,17 +5120,17 @@ static bool c_family_own_file_function(const cbm_registry_t *r, const char *qn,
  * calling file's language on the CALLS path and CBM_LANG_COUNT on every other
  * resolve. `file_lang`, its language on every path, reaches
  * is_import_reachable, `caller_test` best_by_import_distance only. */
-static cbm_resolution_t resolve_name_candidates(const cbm_registry_t *r, const qn_array_t *arr,
-                                                const char *callee_name, const char *module_qn,
-                                                const char **import_vals, int import_count,
-                                                CBMLanguage lang, CBMLanguage file_lang,
-                                                bool caller_test) {
+static cbm_resolution_t rank_name_candidates(const cbm_registry_t *r, const qn_array_t *arr,
+                                             const char *callee_name, const char *module_qn,
+                                             const char **import_vals, int import_count,
+                                             CBMLanguage lang, CBMLanguage file_lang,
+                                             bool caller_test) {
     gate_scope_t gate = gate_scope(lang);
     /* Strategy 3.5: a qualified callee disambiguates among multiple same-name
      * candidates by full qualified tail, before bare-name scoring collapses
      * them onto a single winner. */
     if (arr->count > 1) {
-        const char *q = qualified_suffix_match(arr, callee_name, NULL);
+        const char *q = qualified_suffix_match(arr, callee_name, NULL, NULL);
         if (q) {
             return (cbm_resolution_t){q, "qualified_suffix", CONF_QUALIFIED_SUFFIX, REG_RESOLVED};
         }
@@ -5137,7 +5144,9 @@ static cbm_resolution_t resolve_name_candidates(const cbm_registry_t *r, const q
         bool unreachable_with_imports =
             import_vals && import_count > 0 &&
             !is_import_reachable(arr->items[0], import_vals, import_count, file_lang);
-        if (!receiver_chain_admits(r, callee_name, arr->items[0], lang, false, own_file_function) ||
+        /* Rust `::root::...` names an external crate, never a project-wide guess. */
+        if ((lang == CBM_LANG_RUST && strncmp(callee_name, "::", PAIR_LEN) == 0) ||
+            !receiver_chain_admits(r, callee_name, arr->items[0], lang, false, own_file_function) ||
             ((gate == GATE_FULL ||
               (unreachable_with_imports && lang != CBM_LANG_SCALA && lang != CBM_LANG_JAVA &&
                lang != CBM_LANG_KOTLIN && lang != CBM_LANG_PHP)) &&
@@ -5196,6 +5205,27 @@ static cbm_resolution_t resolve_name_candidates(const cbm_registry_t *r, const q
         return (cbm_resolution_t){best, "suffix_match", conf, arr->count};
     }
     return empty_result();
+}
+
+static cbm_resolution_t resolve_name_candidates(const cbm_registry_t *r, const qn_array_t *arr,
+                                                const char *callee_name, const char *module_qn,
+                                                const char **import_vals, int import_count,
+                                                CBMLanguage lang, CBMLanguage file_lang,
+                                                bool caller_test) {
+    cbm_resolution_t res = rank_name_candidates(r, arr, callee_name, module_qn, import_vals,
+                                                import_count, lang, file_lang, caller_test);
+    /* An ambiguous qualified tail must not fall to the caller file's own bare name. */
+    size_t len = strlen(module_qn);
+    const char *qn = res.qualified_name;
+    if (!qn || strncmp(qn, module_qn, len) != 0 || qn[len] != '.' || strchr(qn + len + 1, '.')) {
+        return res;
+    }
+    bool ambiguous = false;
+    (void)qualified_suffix_match(arr, callee_name, NULL, &ambiguous);
+    char *own = (char *)qn;
+    qn_array_t one = {.items = &own, .count = 1};
+    return ambiguous && !qualified_suffix_match(&one, callee_name, NULL, NULL) ? empty_result()
+                                                                               : res;
 }
 
 /* Strategy 3+4: Name lookup + suffix match. skip_members: the callee cannot
@@ -5313,7 +5343,7 @@ static cbm_resolution_t resolve_name_lookup(const cbm_registry_t *r, const char 
         if (lang == CBM_LANG_RUST && strchr(callee_name, '.')) {
             return empty_result();
         }
-        const char *q = qualified_suffix_match(arr, callee_name, skip_members ? r : NULL);
+        const char *q = qualified_suffix_match(arr, callee_name, skip_members ? r : NULL, NULL);
         if (q && !hidden_from_module(r, q, module_qn) &&
             qualified_root_names_project(callee_name, q, module_qn, import_keys, import_count)) {
             return (cbm_resolution_t){q, "qualified_suffix", CONF_QUALIFIED_SUFFIX, REG_RESOLVED};

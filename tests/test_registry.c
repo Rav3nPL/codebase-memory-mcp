@@ -757,6 +757,22 @@ TEST(resolve_same_module_skips_qualified_colon_callee) {
     PASS();
 }
 
+/* Two definitions answering the qualified tail are ambiguous, not absent: the
+ * caller's own bare name must not take the call. */
+TEST(resolve_same_module_skips_ambiguous_qualified_callee) {
+    cbm_registry_t *r = cbm_registry_new();
+    cbm_registry_add(r, "update", "proj.app.update", "Function", false);
+    cbm_registry_add(r, "update", "proj.a.submod.update", "Function", false);
+    cbm_registry_add(r, "update", "proj.b.submod.update", "Function", false);
+
+    cbm_resolution_t res = cbm_registry_resolve_call_lang(r, "submod::update", "proj.app", NULL,
+                                                          NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(!res.qualified_name || strcmp(res.qualified_name, "proj.app.update") != 0);
+
+    cbm_registry_free(r);
+    PASS();
+}
+
 /* #1128: the guard's binding facts, its keep cases and its language gate. */
 TEST(suppress_same_module_bound_receiver_binding_facts) {
     const CBMLanguage ts = CBM_LANG_TYPESCRIPT;
@@ -1400,6 +1416,22 @@ static bool resolves_to(cbm_resolution_t res, const char *qn) {
 
 static bool unresolved(cbm_resolution_t res) {
     return res.qualified_name == NULL || res.qualified_name[0] == '\0';
+}
+
+/* A leading `::` names an external crate; the bare form stays a unique_name. */
+TEST(resolve_rust_leading_colons_refuses_unique_name) {
+    cbm_registry_t *r = cbm_registry_new();
+    cbm_registry_add_lang(r, "from_str", "proj.codec.from_str", "Function", CBM_LANG_RUST, false);
+
+    cbm_resolution_t res = cbm_registry_resolve_call_lang(r, "::outside_crate::from_str",
+                                                          "proj.app", NULL, NULL, 0, CBM_LANG_RUST);
+    ASSERT_TRUE(unresolved(res));
+    res = cbm_registry_resolve_call_lang(r, "outside_crate::from_str", "proj.app", NULL, NULL, 0,
+                                         CBM_LANG_RUST);
+    ASSERT_STR_EQ(res.qualified_name, "proj.codec.from_str");
+
+    cbm_registry_free(r);
+    PASS();
 }
 
 TEST(resolve_past_cap_rust_dependency_root_abstains_issue2924) {
@@ -6768,6 +6800,8 @@ SUITE(registry) {
     RUN_TEST(resolve_same_module_index_answer_needs_callers_node);
     RUN_TEST(resolve_same_module_only_on_self_receiver);
     RUN_TEST(resolve_same_module_skips_qualified_colon_callee);
+    RUN_TEST(resolve_same_module_skips_ambiguous_qualified_callee);
+    RUN_TEST(resolve_rust_leading_colons_refuses_unique_name);
     RUN_TEST(suppress_same_module_bound_receiver_binding_facts);
     RUN_TEST(resolve_qualified_disambiguates_same_name);
     RUN_TEST(resolve_qualified_ambiguous_tail_falls_through);
