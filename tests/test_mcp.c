@@ -9857,6 +9857,45 @@ TEST(tool_check_index_coverage_reports_truncation_marker_issue963) {
     PASS();
 }
 
+/* A function passed as a value is a caller in the default calls mode. */
+TEST(tool_trace_default_includes_call_reference) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    cbm_mcp_server_set_project(srv, "tom");
+    ASSERT_EQ(cbm_store_upsert_project(store, "tom", "/tmp/trace-ref"), CBM_STORE_OK);
+    cbm_node_t nodes[] = {
+        {.project = "tom",
+         .label = "Function",
+         .name = "passedQz",
+         .qualified_name = "tom.a.passedQz",
+         .file_path = "a.src",
+         .start_line = 1,
+         .end_line = 2},
+        {.project = "tom",
+         .label = "Function",
+         .name = "passerQz",
+         .qualified_name = "tom.a.passerQz",
+         .file_path = "a.src",
+         .start_line = 3,
+         .end_line = 4},
+    };
+    int64_t passed = cbm_store_upsert_node(store, &nodes[0]);
+    int64_t passer = cbm_store_upsert_node(store, &nodes[1]);
+    cbm_edge_t ref = {
+        .project = "tom", .source_id = passer, .target_id = passed, .type = "CALL_REFERENCE"};
+    ASSERT_GT(cbm_store_insert_edge(store, &ref), 0);
+
+    int callers = -1;
+    char *text = tom_trace(srv, "passedQz", &callers);
+    ASSERT_NOT_NULL(text);
+    ASSERT_EQ(callers, 1);
+    ASSERT_NOT_NULL(strstr(text, "passerQz"));
+    free(text);
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 /* #3472: unresolved_calls detail lists every call site; the default reply must
  * summarize it, and only full diagnostics may return it raw. */
 TEST(tool_check_index_coverage_summarizes_unresolved_calls_issue3472) {
@@ -36630,6 +36669,7 @@ SUITE(mcp) {
     RUN_TEST(tool_check_index_coverage_finds_path_beyond_status_cap);
     RUN_TEST(tool_check_index_coverage_reports_truncation_marker_issue963);
     RUN_TEST(tool_check_index_coverage_summarizes_unresolved_calls_issue3472);
+    RUN_TEST(tool_trace_default_includes_call_reference);
     RUN_TEST(tool_check_index_coverage_reports_paths_scopes_and_ranges);
     RUN_TEST(tool_check_index_coverage_pages_exact_paths_and_restores_raw_diagnostics);
     RUN_TEST(tool_check_index_coverage_preserves_multiple_scope_labels);

@@ -10997,12 +10997,12 @@ release_arguments:
     return result;
 }
 
-/* Resolve edge types from args: explicit array > mode-based > default ("CALLS").
+/* Resolve edge types from args: explicit array > mode-based > default calls mode.
  * Writes types into out_types (max 16). Returns the parsed yyjson_doc if explicit
  * edge_types were found (caller must keep alive until types are consumed), or NULL. */
 static yyjson_doc *resolve_trace_edge_types(const char *args, const char *mode,
                                             const char **out_types, int *out_count) {
-    static const char *mode_calls[] = {"CALLS"};
+    static const char *mode_calls[] = {"CALLS", "CALL_REFERENCE"};
     static const char *mode_data_flow[] = {"CALLS", "DATA_FLOWS"};
     static const char *mode_cross_svc[] = {
         "HTTP_CALLS",          "ASYNC_CALLS",       "DATA_FLOWS",    "CALLS",
@@ -11053,7 +11053,7 @@ static yyjson_doc *resolve_trace_edge_types(const char *args, const char *mode,
     yyjson_doc_free(et_doc); /* no explicit types found, free */
 
     const char **defaults = mode_calls;
-    int n_defaults = SKIP_ONE;
+    int n_defaults = MCP_N_DEFAULTS_2;
     if (mode && strcmp(mode, "data_flow") == 0) {
         defaults = mode_data_flow;
         n_defaults = MCP_N_DEFAULTS_2;
