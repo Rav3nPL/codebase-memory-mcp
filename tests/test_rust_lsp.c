@@ -1505,6 +1505,40 @@ TEST(rustlsp_nested_macro_rules_call_does_not_inherit_outer_site_map) {
     PASS();
 }
 
+/* A direct invocation is the only real site for calls in its transcriber. */
+TEST(rustlsp_direct_macro_rules_call_uses_invocation_site) {
+    const char *source = "macro_rules! inner { () => {{ body_target() }}; }\n"
+                         "macro_rules! poke { () => {{ inner!() }}; }\n"
+                         "fn body_target() {}\n"
+                         "fn run() { poke!(); }\n";
+    const char *site = strstr(source, "poke!();");
+    ASSERT_NOT_NULL(site);
+    uint32_t start = (uint32_t)(site - source);
+    uint32_t end = start + (uint32_t)strlen("poke!()");
+    CBMFileResult *result = extract_rust(source);
+    ASSERT_NOT_NULL(result);
+
+    int semantic_count = 0;
+    for (int i = 0; i < result->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &result->resolved_calls.items[i];
+        if (rc->callee_qn && strstr(rc->callee_qn, "body_target") && rc->site_start_byte == start &&
+            rc->site_end_byte == end)
+            semantic_count++;
+    }
+    int carrier_count = 0;
+    for (int i = 0; i < result->calls.count; i++) {
+        const CBMCall *call = &result->calls.items[i];
+        if (call->callee_name && strstr(call->callee_name, "body_target") &&
+            call->site_start_byte == start && call->site_end_byte == end)
+            carrier_count++;
+    }
+
+    cbm_free_result(result);
+    ASSERT_EQ(semantic_count, 1);
+    ASSERT_EQ(carrier_count, 1);
+    PASS();
+}
+
 /* Ordinary parser-backed calls need occurrence spans too. Without them, two
  * same-leaf method calls in one caller both join the first Rust semantic
  * record even though tree-sitter produced two distinct CBMCall sites. */
@@ -7877,6 +7911,7 @@ void suite_rust_lsp(void) {
     RUN_TEST(rustlsp_later_macro_does_not_shadow_earlier_std_macro);
     RUN_TEST(rustlsp_nested_macro_scope_does_not_leak);
     RUN_TEST(rustlsp_nested_macro_rules_call_does_not_inherit_outer_site_map);
+    RUN_TEST(rustlsp_direct_macro_rules_call_uses_invocation_site);
     RUN_TEST(rustlsp_ordinary_same_leaf_calls_join_by_exact_site);
     RUN_TEST(rustlsp_crossfile_free_function);
 

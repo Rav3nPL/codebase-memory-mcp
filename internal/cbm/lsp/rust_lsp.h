@@ -244,8 +244,10 @@ typedef struct {
      * source calls use their tree-sitter node directly. Calls recovered by
      * reparsing built-in macro arguments use the affine map below to translate
      * the synthetic wrapper's offsets back to the copied token-tree span.
-     * macro_rules! transcriber text is intentionally left unmapped because
-     * substitution is not position-preserving. */
+     * macro_rules! transcriber text has no position-preserving map, so a direct
+     * invocation lends its whole span (macro_site_*) to generated calls. */
+    uint32_t macro_site_start_byte;
+    uint32_t macro_site_end_byte;
     uint32_t emit_site_start_byte;
     uint32_t emit_site_end_byte;
     bool site_map_active;

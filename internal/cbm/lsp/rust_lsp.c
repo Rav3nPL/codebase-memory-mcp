@@ -4221,6 +4221,13 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     TSTree *tree = ts_parser_parse_string(parser, NULL, wrapped, (uint32_t)strlen(wrapped));
     if (tree) {
         ctx->macro_expand_depth++;
+        /* Only a direct invocation has a real site; nested expansions keep it. */
+        bool direct = ctx->source == ctx->root_source && !ts_node_is_null(invocation);
+        if (direct) {
+            ctx->macro_site_start_byte = ts_node_start_byte(invocation);
+            ctx->macro_site_end_byte = ts_node_end_byte(invocation);
+            ctx->inject_syn_calls++;
+        }
         TSNode root = ts_tree_root_node(tree);
         uint32_t rnc = ts_node_child_count(root);
         for (uint32_t i = 0; i < rnc; i++) {
@@ -4258,6 +4265,11 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
             ctx->site_map_original_start_byte = saved_map_original_start;
             ctx->emit_site_start_byte = saved_emit_start;
             ctx->emit_site_end_byte = saved_emit_end;
+        }
+        if (direct) {
+            ctx->macro_site_start_byte = 0;
+            ctx->macro_site_end_byte = 0;
+            ctx->inject_syn_calls--;
         }
         ctx->macro_expand_depth--;
         ts_tree_delete(tree);
@@ -4735,6 +4747,12 @@ static bool rust_map_source_range(const RustLSPContext *ctx, uint32_t start, uin
                                   uint32_t *mapped_start, uint32_t *mapped_end) {
     if (!ctx || !mapped_start || !mapped_end || end <= start)
         return false;
+    /* Checked first: offsets inside generated text mean nothing in the file. */
+    if (ctx->macro_site_end_byte > ctx->macro_site_start_byte) {
+        *mapped_start = ctx->macro_site_start_byte;
+        *mapped_end = ctx->macro_site_end_byte;
+        return true;
+    }
     if (ctx->site_map_active) {
         if (start < ctx->site_map_synthetic_start_byte || end > ctx->site_map_synthetic_end_byte) {
             return false;
@@ -4745,9 +4763,8 @@ static bool rust_map_source_range(const RustLSPContext *ctx, uint32_t start, uin
             ctx->site_map_original_start_byte + (end - ctx->site_map_synthetic_start_byte);
         return *mapped_end > *mapped_start;
     }
-    /* Only the immutable root buffer has identity coordinates. A
-     * macro_rules! transcriber is reparsed from substituted generated text and
-     * cannot be mapped by a single offset. */
+    /* Only the immutable root buffer has identity coordinates; other reparsed
+     * text cannot be mapped by a single offset. */
     if (ctx->source != ctx->root_source)
         return false;
     *mapped_start = start;
