@@ -5870,8 +5870,9 @@ TEST(unique_name_unknown_receiver_rejected_when_unreachable_with_imports) {
     ASSERT_TRUE(gate_empty(&res));
     res = cbm_registry_resolve_call_lang(r, "logger.info", mod, keys, vals, 1, CBM_LANG_PYTHON);
     ASSERT_TRUE(gate_empty(&res));
+    /* Java is outside this gate on purpose (6b6607eb; test_java_typed_calls.c needs it). */
     res = cbm_registry_resolve_call_lang(r, "svc.fetch", mod, keys, vals, 1, CBM_LANG_JAVA);
-    ASSERT_TRUE(gate_empty(&res));
+    ASSERT_TRUE(gate_bound(&res, java_target));
 
     /* Positive guard: plain C bare free function still binds unique_name. */
     res = cbm_registry_resolve_call_lang(r, "helper", mod, keys, vals, 1, CBM_LANG_C);
