@@ -62175,7 +62175,8 @@ TEST(pipeline_sequential_and_parallel_route_build_one_graph_issue2848) {
     }
     for (int i = 0; i < RUNS; i++) {
         ASSERT_EQ(rc[i], 0);
-        ASSERT_EQ(arg_url[i], 4);
+        /* 5th: listOrders reaches the GET handler, linked from its ANY route. */
+        ASSERT_EQ(arg_url[i], 5);
         ASSERT_EQ(handles[i], 5);
     }
     ASSERT(same);
