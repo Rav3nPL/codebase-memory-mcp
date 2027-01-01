@@ -9908,7 +9908,7 @@ TEST(tool_check_index_coverage_summarizes_unresolved_calls_issue3472) {
     ASSERT_EQ(cbm_store_upsert_project(st, project, "/tmp/coverage-unresolved"), CBM_STORE_OK);
     cbm_mcp_server_set_project(srv, project);
 
-    /* Every other line, so no two merge and the range cap is exceeded. */
+    /* A large file: the default reply must stay a count, not a line list. */
     char wide[WIDE_SITES * SITE_BYTES];
     size_t off = 0;
     for (int i = 0; i < WIDE_SITES; i++) {
@@ -9952,8 +9952,7 @@ TEST(tool_check_index_coverage_summarizes_unresolved_calls_issue3472) {
     ASSERT_NOT_NULL(inner);
     ASSERT_NULL(strstr(inner, "\"detail\""));
     ASSERT_NOT_NULL(strstr(inner, "\"unresolved_count\":6"));
-    ASSERT_NOT_NULL(
-        strstr(inner, "\"ranges\":[{\"start\":3,\"end\":5},{\"start\":12,\"end\":12}]"));
+    ASSERT_NULL(strstr(inner, "\"ranges"));
     ASSERT_NOT_NULL(strstr(inner, "\"unresolved_truncated\":true"));
     ASSERT_NULL(strstr(inner, "\"ranges_truncated\""));
     free(inner);
@@ -9967,8 +9966,7 @@ TEST(tool_check_index_coverage_summarizes_unresolved_calls_issue3472) {
     inner = extract_text_content(resp);
     ASSERT_NOT_NULL(inner);
     ASSERT_NOT_NULL(strstr(inner, "\"unresolved_count\":300"));
-    ASSERT_NOT_NULL(strstr(inner, "\"start\":511,\"end\":511}],\"ranges_truncated\":true"));
-    ASSERT_NULL(strstr(inner, "\"start\":513"));
+    ASSERT_NULL(strstr(inner, "\"ranges"));
     ASSERT_NULL(strstr(inner, "noline"));
     ASSERT_NOT_NULL(strstr(inner, "\"detail\":\"not json\""));
     ASSERT_NOT_NULL(strstr(inner, "\"detail\":\"file exceeds cap\""));
