@@ -670,8 +670,7 @@ static const tool_def_t TOOLS[] = {
      "\"mode\":{"
      "\"type\":\"string\",\"enum\":[\"calls\",\"data_flow\",\"cross_service\",\"topology\","
      "\"deploy\",\"run\"],"
-     "\"default\":\"calls\",\"description\":\"calls; argument-aware "
-     "data_flow; service edges; "
+     "\"default\":\"calls\",\"description\":\"calls; argument-aware data_flow; service edges; "
      "topology: infra objects, routes, controllers (from a Resource/Route); deploy: what CI "
      "jobs and scripts run and deploy; run: what a Service runs (image, Dockerfile, program, "
      "env).\"},"
@@ -11141,6 +11140,16 @@ static int trace_hop_for_node(const trace_edge_context_t *ctx, int64_t node_id) 
     return CBM_NOT_FOUND;
 }
 
+/* Whether `edge` leads to this row from the previous hop in the walk direction. */
+static bool trace_edge_precedes(const trace_edge_context_t *ctx, const cbm_edge_info_t *edge,
+                                const cbm_node_hop_t *hop_node) {
+    int64_t row_end = ctx->inbound ? edge->source_id : edge->target_id;
+    int64_t predecessor = ctx->inbound ? edge->target_id : edge->source_id;
+    return row_end == hop_node->node.id &&
+           (hop_node->hop == 1 ? trace_root_contains(ctx, predecessor)
+                               : trace_hop_for_node(ctx, predecessor) == hop_node->hop - 1);
+}
+
 /* Edge collection returns the whole induced subgraph, not a predecessor tree.
  * An arbitrary incident edge can therefore point sideways or away from the
  * root. Select a deterministic edge that can actually precede this shortest-
@@ -11159,17 +11168,10 @@ static const cbm_edge_info_t *trace_predecessor_edge(const trace_edge_context_t 
     int64_t best_predecessor = INT64_MAX;
     for (int e = 0; e < ctx->full->edge_count; e++) {
         const cbm_edge_info_t *edge = &ctx->full->edges[e];
-        if ((ctx->inbound && edge->source_id != hop_node->node.id) ||
-            (!ctx->inbound && edge->target_id != hop_node->node.id)) {
+        if (!trace_edge_precedes(ctx, edge, hop_node)) {
             continue;
         }
         int64_t predecessor = ctx->inbound ? edge->target_id : edge->source_id;
-        bool previous_hop = hop_node->hop == 1
-                                ? trace_root_contains(ctx, predecessor)
-                                : trace_hop_for_node(ctx, predecessor) == hop_node->hop - 1;
-        if (!previous_hop) {
-            continue;
-        }
         const char *edge_type = edge->type ? edge->type : "";
         const char *best_type = best && best->type ? best->type : "";
         if (!best || predecessor < best_predecessor ||
@@ -11185,17 +11187,10 @@ static const cbm_edge_info_t *trace_predecessor_edge(const trace_edge_context_t 
  * passed as a value on this path), "-" when one of them is not, and "?" when
  * the edge data hit its cap before either could be proven. */
 static const char *trace_via(const trace_edge_context_t *ctx, const cbm_node_hop_t *hop_node) {
-    if (!ctx || !ctx->full || !hop_node || hop_node->hop <= 0) {
-        return "-";
-    }
     bool referenced = false;
     for (int e = 0; e < ctx->full->edge_count; e++) {
         const cbm_edge_info_t *edge = &ctx->full->edges[e];
-        int64_t row_end = ctx->inbound ? edge->source_id : edge->target_id;
-        int64_t predecessor = ctx->inbound ? edge->target_id : edge->source_id;
-        if (row_end != hop_node->node.id ||
-            !(hop_node->hop == 1 ? trace_root_contains(ctx, predecessor)
-                                 : trace_hop_for_node(ctx, predecessor) == hop_node->hop - 1)) {
+        if (!trace_edge_precedes(ctx, edge, hop_node)) {
             continue;
         }
         if (!edge->type || strcmp(edge->type, "CALL_REFERENCE") != 0) {

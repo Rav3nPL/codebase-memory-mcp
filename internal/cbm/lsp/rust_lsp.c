@@ -3663,8 +3663,7 @@ static void rust_collect_macro_rules(RustLSPContext *ctx, TSNode root) {
 /* macro_rules! uses textual scope: a definition is visible only after its
  * declaration, inside the containing module. A nested module may shadow an
  * outer definition; within one scope the latest preceding definition wins.
- * Every rule belonging to the selected definition shares the same source
- * coordinates, so expansion can still try its patterns in declaration order. */
+ * Returns the first rule of the selected definition. */
 static RustMacroRule *rust_visible_macro_definition(RustLSPContext *ctx, const char *macro_name,
                                                     TSNode invocation) {
     if (!ctx || !macro_name || !ctx->macro_rules_arr)
@@ -4146,7 +4145,7 @@ static bool rust_macro_is_unambiguous(RustLSPContext *ctx, const char *mname,
     for (int i = 0; i < ctx->macro_rules_count; i++) {
         rules += strcmp(ctx->macro_rules_arr[i]->macro_name, mname) == 0;
     }
-    if (rules != 1 || ts_node_is_null(invocation))
+    if (rules != 1)
         return false;
     for (TSNode p = ts_node_parent(invocation); !ts_node_is_null(p); p = ts_node_parent(p)) {
         uint32_t nc = ts_node_child_count(p);
@@ -4186,9 +4185,6 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     if (!visible)
         return;
 
-    /* Try each rule from the lexically selected definition until one matches;
-     * first matching rule wins. */
-    RustMacroRule *hit = NULL;
     MacroEnv env;
     memset(&env, 0, sizeof(env));
 
@@ -4209,31 +4205,17 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
         }
     }
 
-    for (int i = 0; i < ctx->macro_rules_count; i++) {
-        RustMacroRule *r = ctx->macro_rules_arr[i];
-        if (strcmp(r->macro_name, mname) != 0 ||
-            r->definition_start_byte != visible->definition_start_byte ||
-            r->scope_start_byte != visible->scope_start_byte ||
-            r->scope_end_byte != visible->scope_end_byte) {
-            continue;
-        }
-        memset(&env, 0, sizeof(env));
-        if (r->pattern_text && inv_args &&
-            macro_pattern_match(r->pattern_text, r->pattern_len, inv_args, inv_args_len, &env)) {
-            hit = r;
-            break;
-        }
-        /* Fall back to first-rule match without arg substitution if
-         * the pattern doesn't match — still expand to walk the body. */
-        if (!hit)
-            hit = r;
-    }
-    if (!hit || !hit->transcriber_text || hit->transcriber_len <= 0)
+    /* The first arm is expanded even when it does not match: its literal calls
+     * still count. Arguments exist only when it is the sole arm. */
+    if (visible->pattern_text && inv_args)
+        macro_pattern_match(visible->pattern_text, visible->pattern_len, inv_args, inv_args_len,
+                            &env);
+    if (!visible->transcriber_text || visible->transcriber_len <= 0)
         return;
 
     /* Substitute the bound metavars into the transcriber body. */
     char *substituted =
-        macro_substitute(ctx->arena, hit->transcriber_text, hit->transcriber_len, &env);
+        macro_substitute(ctx->arena, visible->transcriber_text, visible->transcriber_len, &env);
     if (!substituted)
         return;
 
@@ -4268,11 +4250,10 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
         uint32_t saved_site_start = ctx->macro_site_start_byte;
         uint32_t saved_site_end = ctx->macro_site_end_byte;
         int saved_inject = ctx->inject_syn_calls;
-        bool faithful = sole && rust_macro_expansion_is_faithful(hit, substituted);
-        if (!faithful && saved_site_end) {
+        bool faithful = sole && rust_macro_expansion_is_faithful(visible, substituted);
+        if (!faithful) {
             ctx->macro_site_start_byte = 0;
             ctx->macro_site_end_byte = 0;
-            ctx->inject_syn_calls = 0;
         } else if (faithful && ctx->source == ctx->root_source) {
             ctx->macro_site_start_byte = ts_node_start_byte(invocation);
             ctx->macro_site_end_byte = ts_node_end_byte(invocation);

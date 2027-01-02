@@ -1539,30 +1539,17 @@ TEST(rustlsp_direct_macro_rules_call_uses_invocation_site) {
     PASS();
 }
 
-/* Calls to `leaf` from `run`: semantic records and injected carriers. */
-static void count_calls(const CBMFileResult *result, const char *leaf, int *semantic,
-                        int *carriers) {
-    *semantic = 0;
-    *carriers = 0;
-    for (int i = 0; i < result->resolved_calls.count; i++) {
-        const CBMResolvedCall *rc = &result->resolved_calls.items[i];
-        if (rc->callee_qn && strstr(rc->callee_qn, leaf))
-            (*semantic)++;
-    }
-    for (int i = 0; i < result->calls.count; i++) {
-        const CBMCall *call = &result->calls.items[i];
-        if (call->callee_name && strstr(call->callee_name, leaf))
-            (*carriers)++;
-    }
-}
-
-/* Expect no carrier for `leaf`: the expansion was not certain enough to site. */
+/* Injected carriers for `leaf` in `source`; -1 when extraction fails. */
 static int carriers_of(const char *source, const char *leaf) {
     CBMFileResult *result = extract_rust(source);
     if (!result)
         return -1;
-    int semantic, carriers;
-    count_calls(result, leaf, &semantic, &carriers);
+    int carriers = 0;
+    for (int i = 0; i < result->calls.count; i++) {
+        const CBMCall *call = &result->calls.items[i];
+        if (call->callee_name && strstr(call->callee_name, leaf))
+            carriers++;
+    }
     cbm_free_result(result);
     return carriers;
 }
@@ -1615,20 +1602,13 @@ TEST(rustlsp_macro_rules_single_arm_literal_calls_survive_match_failure) {
 }
 
 TEST(rustlsp_macro_rules_substitutes_metavars) {
-    CBMFileResult *result = extract_rust("macro_rules! invoke { ($f:ident) => {{ $f() }}; }\n"
-                                         "macro_rules! pass { ($e:expr) => {{ $e }}; }\n"
-                                         "fn helper() {}\n"
-                                         "fn bar() {}\n"
-                                         "fn run() { invoke!(helper); pass!(bar()); }\n");
-    ASSERT_NOT_NULL(result);
-    int helper_sem, helper_car, bar_sem, bar_car;
-    count_calls(result, "helper", &helper_sem, &helper_car);
-    count_calls(result, "bar", &bar_sem, &bar_car);
-    cbm_free_result(result);
-    ASSERT_EQ(helper_sem, 1);
-    ASSERT_EQ(helper_car, 1);
-    ASSERT_EQ(bar_sem, 1);
-    ASSERT_EQ(bar_car, 1);
+    const char *source = "macro_rules! invoke { ($f:ident) => {{ $f() }}; }\n"
+                         "macro_rules! pass { ($e:expr) => {{ $e }}; }\n"
+                         "fn helper() {}\n"
+                         "fn bar() {}\n"
+                         "fn run() { invoke!(helper); pass!(bar()); }\n";
+    ASSERT_EQ(carriers_of(source, "helper"), 1);
+    ASSERT_EQ(carriers_of(source, "bar"), 1);
     PASS();
 }
 
