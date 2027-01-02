@@ -607,8 +607,8 @@ bool cbm_suppress_weak_local_binding_call(bool enabled, bool callee_is_locally_b
                                           const char *strategy);
 /* The languages whose CBMCall.callee_is_locally_bound the guard reads: Python
  * (a parameter) and JS/TS/TSX/ArkTS (a parameter, or a local that names no
- * definition). Dart sets the flag for its site hook only. Pure; unit-tested in
- * test_registry.c. */
+ * definition) and Rust (a parameter or `let`). Dart sets the flag for its site
+ * hook only. Pure; unit-tested in test_registry.c. */
 bool cbm_weak_local_binding_guard_lang(CBMLanguage lang);
 /* #1355: drop a project-wide same-name guess (suffix_match / unique_name /
  * field_type_hint / fuzzy) for a BARE call whose name the calling file binds to

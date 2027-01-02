@@ -2621,6 +2621,120 @@ TEST(pipeline_rust_derive_attribute_ignores_project_fn) {
     PASS();
 }
 
+/* Whether `caller` has a CALLS edge into `name` in `file`. */
+static int bare_calls_into(cbm_store_t *s, const char *project, const char *caller, const char *name,
+                         const char *file) {
+    cbm_edge_t *edges = NULL;
+    int count = 0;
+    if (cbm_store_find_edges_by_type(s, project, "CALLS", &edges, &count) != CBM_STORE_OK) {
+        return -1;
+    }
+    int found = 0;
+    for (int i = 0; i < count; i++) {
+        cbm_node_t from = {0};
+        cbm_node_t to = {0};
+        if (cbm_store_find_node_by_id(s, edges[i].source_id, &from) == CBM_STORE_OK &&
+            cbm_store_find_node_by_id(s, edges[i].target_id, &to) == CBM_STORE_OK &&
+            strcmp(from.name, caller) == 0 && strcmp(to.name, name) == 0 &&
+            strstr(to.file_path, file)) {
+            found = 1;
+            printf("\n    edge %s -> %s %s", caller, name, edges[i].properties_json);
+        }
+        cbm_node_free_fields(&from);
+        cbm_node_free_fields(&to);
+    }
+    cbm_store_free_edges(edges, count);
+    return found;
+}
+
+/* A call of a parameter or a `let` is not a call of a same-named function elsewhere. */
+TEST(pipeline_rust_local_binding_call_has_no_guessed_edge) {
+    const char *old_workers = getenv("CBM_WORKERS");
+    char *saved = old_workers ? strdup(old_workers) : NULL;
+    cbm_setenv("CBM_WORKERS", "4", 1);
+    static const int fillers[] = {0, 51};
+    int mismatches = 0;
+    for (int run = 0; run < 2; run++) {
+        if (setup_test_repo() != 0) {
+            FAIL("failed to create temp dir");
+        }
+        ASSERT_EQ(th_write_file(TH_PATH(g_tmpdir, "lib.rs"),
+                                "mod helpers;\nmod users;\n"
+                                "pub struct Wide;\npub struct Other;\n"
+                                "impl From<Other> for Wide { fn from(_: Other) -> Self { Wide } }\n"
+                                "pub struct Deck;\n"
+                                "impl Deck { pub fn take(&self, _n: usize) {} }\n"),
+                  0);
+        ASSERT_EQ(th_write_file(TH_PATH(g_tmpdir, "helpers.rs"),
+                                "pub fn t(_a: u8) {}\npub fn plain() {}\n"),
+                  0);
+        ASSERT_EQ(th_write_file(
+                      TH_PATH(g_tmpdir, "users.rs"),
+                      "use crate::{Deck, Other, Wide};\n"
+                      "pub fn widen(x: u8) -> u128 { u128::from(x) }\n"
+                      "pub fn external(x: u8) { let _ = Elsewhere::from(x); }\n"
+                      "pub fn iterate(v: Vec<u8>) { let iter = v.into_iter(); let _ = iter.take(2); }\n"
+                      "pub fn opaque(iter: External) { iter.take(2); }\n"
+                      "pub fn closure() { let t = |a: u8| a; t(1); }\n"
+                      "pub fn param(t: fn(u8)) { t(1); }\n"
+                      "pub fn convert() { let _ = Wide::from(Other); }\n"
+                      "pub fn deal(d: &Deck) { d.take(1); }\n"
+                      "pub fn imported() { use crate::helpers::t; t(1); }\n"
+                      "pub fn pathed() { crate::helpers::t(1); }\n"
+                      "pub fn globbed() { plain(); }\n"
+                      "pub fn shadow_later() { plain(); let plain = 1; }\n"),
+                  0);
+        for (int i = 0; i < fillers[run]; i++) {
+            char name[32];
+            char body[64];
+            snprintf(name, sizeof(name), "filler%d.rs", i);
+            snprintf(body, sizeof(body), "pub fn filler%d() {}\n", i);
+            ASSERT_EQ(th_write_file(TH_PATH(g_tmpdir, name), body), 0);
+        }
+        char db_path[512];
+        snprintf(db_path, sizeof(db_path), "%s/test_bare.db", g_tmpdir);
+        cbm_pipeline_t *p = cbm_pipeline_new(g_tmpdir, db_path, CBM_MODE_FULL);
+        ASSERT_NOT_NULL(p);
+        ASSERT_EQ(cbm_pipeline_run(p), 0);
+        cbm_store_t *s = cbm_store_open_path(db_path);
+        ASSERT_NOT_NULL(s);
+        const char *project = cbm_pipeline_project_name(p);
+        static const struct {
+            const char *caller;
+            const char *name;
+            const char *file;
+            int want;
+        } cases[] = {
+            {"widen", "from", "lib.rs", 0},      {"external", "from", "lib.rs", 0},
+            {"iterate", "take", "lib.rs", 0},
+            {"closure", "t", "helpers.rs", 0},   {"param", "t", "helpers.rs", 0},
+            {"convert", "from", "lib.rs", 1},    {"deal", "take", "lib.rs", 1},
+            {"imported", "t", "helpers.rs", 1},  {"pathed", "t", "helpers.rs", 1},
+            {"globbed", "plain", "helpers.rs", 1},
+            {"shadow_later", "plain", "helpers.rs", 1},
+        };
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            int got = bare_calls_into(s, project, cases[i].caller, cases[i].name, cases[i].file);
+            if (got != cases[i].want) {
+                printf("\n  run %d %s -> %s: got %d want %d", run, cases[i].caller, cases[i].name,
+                       got, cases[i].want);
+                mismatches++;
+            }
+        }
+        cbm_store_close(s);
+        cbm_pipeline_free(p);
+        teardown_test_repo();
+    }
+    if (saved) {
+        cbm_setenv("CBM_WORKERS", saved, 1);
+        free(saved);
+    } else {
+        cbm_unsetenv("CBM_WORKERS");
+    }
+    ASSERT_EQ(mismatches, 0);
+    PASS();
+}
+
 /* Edge properties must be VALID JSON. Decorator source text (quotes, raw
  * newlines: @register.tag("block"), multi-line @override_settings) was
  * interpolated raw into the DECORATES properties — django produced 3826
@@ -65141,6 +65255,7 @@ SUITE(pipeline) {
     RUN_TEST(pipeline_def_props_valid_json_when_oversized);
     RUN_TEST(pipeline_edge_props_valid_json);
     RUN_TEST(pipeline_rust_derive_attribute_ignores_project_fn);
+    RUN_TEST(pipeline_rust_local_binding_call_has_no_guessed_edge);
     /* Complexity propagation pass (Tier B) */
     RUN_TEST(pipeline_complexity_transitive_loop_depth);
     RUN_TEST(pipeline_complexity_mutual_recursion_scc);
