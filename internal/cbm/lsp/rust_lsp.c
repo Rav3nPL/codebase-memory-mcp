@@ -4791,13 +4791,27 @@ static void rust_bind_pattern(RustLSPContext *ctx, TSNode pattern, const CBMType
         const CBMType *base = type;
         while (base && base->kind == CBM_TYPE_REFERENCE)
             base = base->data.reference.elem;
-        uint32_t nc = ts_node_named_child_count(pattern);
+        uint32_t nc = ts_node_child_count(pattern);
+        uint32_t idx = 0;
         for (uint32_t i = 0; i < nc; i++) {
-            const CBMType *elem_t = cbm_type_unknown();
-            if (base && base->kind == CBM_TYPE_TUPLE && (int)i < base->data.tuple.count) {
-                elem_t = base->data.tuple.elems[i];
+            TSNode sub = ts_node_child(pattern, i);
+            if (ts_node_is_extra(sub))
+                continue;
+            const char *sk = ts_node_type(sub);
+            if (strcmp(sk, "(") == 0 || strcmp(sk, ")") == 0 || strcmp(sk, ",") == 0)
+                continue;
+            if (strcmp(sk, "remaining_field_pattern") == 0)
+                break;
+            if (strcmp(sk, "_") == 0) {
+                idx++;
+                continue;
             }
-            rust_bind_pattern(ctx, ts_node_named_child(pattern, i), elem_t);
+            const CBMType *elem_t = cbm_type_unknown();
+            if (base && base->kind == CBM_TYPE_TUPLE && (int)idx < base->data.tuple.count) {
+                elem_t = base->data.tuple.elems[idx];
+            }
+            idx++;
+            rust_bind_pattern(ctx, sub, elem_t);
         }
         return;
     }
@@ -4805,19 +4819,32 @@ static void rust_bind_pattern(RustLSPContext *ctx, TSNode pattern, const CBMType
         const CBMType *base = NULL;
         const char *type_qn = rust_pattern_type_qn(type, &base);
         char *vname = rust_pattern_leaf_name(ctx, pattern);
-        uint32_t nc = ts_node_named_child_count(pattern);
+        TSNode path_node = ts_node_named_child(pattern, 0);
+        uint32_t nc = ts_node_child_count(pattern);
         /* First named child is the path; subsequent are positional sub-patterns. */
         uint32_t idx = 0;
-        for (uint32_t i = 1; i < nc; i++) {
-            TSNode sub = ts_node_named_child(pattern, i);
-            if (strcmp(ts_node_type(sub), "remaining_field_pattern") == 0)
+        for (uint32_t i = 0; i < nc; i++) {
+            TSNode sub = ts_node_child(pattern, i);
+            if (ts_node_is_extra(sub) ||
+                (!ts_node_is_null(path_node) && ts_node_eq(sub, path_node)))
                 continue;
+            const char *sk = ts_node_type(sub);
+            if (strcmp(sk, "(") == 0 || strcmp(sk, ")") == 0 || strcmp(sk, ",") == 0)
+                continue;
+            if (strcmp(sk, "remaining_field_pattern") == 0)
+                break;
+            if (strcmp(sk, "_") == 0) {
+                idx++;
+                continue;
+            }
             char idx_buf[16];
             snprintf(idx_buf, sizeof(idx_buf), "%u", idx++);
             const CBMType *ft = rust_lookup_pattern_field(ctx, type_qn, vname, idx_buf);
             if (!ft && base && base->kind == CBM_TYPE_TEMPLATE) {
-                if (vname && strcmp(vname, "Err") == 0 && base->data.template_type.arg_count > 1) {
-                    ft = base->data.template_type.template_args[1];
+                if (vname && strcmp(vname, "Err") == 0) {
+                    if (base->data.template_type.arg_count > 1) {
+                        ft = base->data.template_type.template_args[1];
+                    }
                 } else if (base->data.template_type.arg_count > 0) {
                     ft = base->data.template_type.template_args[0];
                 }
@@ -6241,6 +6268,9 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
      *
      * After binding, clear the pending type so it doesn't leak into a
      * sibling closure. */
+    const CBMType *saved_closure_hint = NULL;
+    uint8_t saved_closure_mask = 0;
+    bool restore_closure_hint = false;
     if (strcmp(kind, "closure_expression") == 0) {
         TSNode params = ts_node_child_by_field_name(node, "parameters", 10);
         uint32_t pc = ts_node_is_null(params) ? 0 : ts_node_named_child_count(params);
@@ -6270,6 +6300,12 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
                 }
                 rust_bind_pattern(ctx, pat, bound);
             }
+        } else {
+            saved_closure_hint = ctx->pending_closure_param_type;
+            saved_closure_mask = ctx->pending_closure_param_mask;
+            ctx->pending_closure_param_type = NULL;
+            ctx->pending_closure_param_mask = 0;
+            restore_closure_hint = true;
         }
     }
 
@@ -6307,6 +6343,10 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
         rust_resolve_children_except(ctx, node, RUST_NO_NODE, RUST_NO_NODE);
     }
 
+    if (restore_closure_hint) {
+        ctx->pending_closure_param_type = saved_closure_hint;
+        ctx->pending_closure_param_mask = saved_closure_mask;
+    }
     ctx->block = saved_block;
     ctx->match_value_type = saved_match_type;
     if (push_scope) {

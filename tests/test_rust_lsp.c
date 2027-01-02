@@ -8388,6 +8388,95 @@ TEST(rustlsp_closure_negative_and_order) {
     PASS();
 }
 
+TEST(rustlsp_worf_hit1_err_single_arg_result_alias) {
+    CBMFileResult *r = extract_rust("struct Unit;\n"
+                                    "impl Unit { fn act(&self) {} }\n"
+                                    "struct MyErr;\n"
+                                    "type MyResult<T> = Result<T, MyErr>;\n"
+                                    "fn check_err(r: MyResult<Unit>) {\n"
+                                    "    match r {\n"
+                                    "        Err(e) => e.act(),\n"
+                                    "        Ok(_) => {}\n"
+                                    "    }\n"
+                                    "    if let Err(e) = r {\n"
+                                    "        e.act();\n"
+                                    "    }\n"
+                                    "}\n");
+    ASSERT_NOT_NULL(r);
+    int act_n = count_call_with_reason(r, "check_err", "test.src.main.Unit.act", NULL);
+    cbm_free_result(r);
+    ASSERT_EQ(act_n, 0);
+    PASS();
+}
+
+TEST(rustlsp_worf_hit2_tuple_pattern_wildcard_index_shift) {
+    CBMFileResult *r = extract_rust("use std::collections::HashMap;\n"
+                                    "struct A;\n"
+                                    "impl A { fn m(&self) -> i32 { 1 } }\n"
+                                    "struct B;\n"
+                                    "impl B { fn m(&self) -> i32 { 2 } }\n"
+                                    "fn check_enum(xs: Vec<B>) {\n"
+                                    "    let _ = xs.iter().enumerate().find(|(_, x)| x.m() > 0);\n"
+                                    "}\n"
+                                    "fn check_map(mp: HashMap<A, B>) {\n"
+                                    "    mp.iter().for_each(|(_, v)| { let _ = v.m(); });\n"
+                                    "}\n");
+    ASSERT_NOT_NULL(r);
+    int enum_b = count_call_with_reason(r, "check_enum", "test.src.main.B.m", NULL);
+    int map_a = count_call_with_reason(r, "check_map", "test.src.main.A.m", NULL);
+    int map_b = count_call_with_reason(r, "check_map", "test.src.main.B.m", NULL);
+    cbm_free_result(r);
+    ASSERT_EQ(enum_b, 1);
+    ASSERT_EQ(map_a, 0);
+    ASSERT_EQ(map_b, 1);
+    PASS();
+}
+
+TEST(rustlsp_worf_hit3_zero_param_closure_hint_leak) {
+    CBMFileResult *r =
+        extract_rust("struct B;\n"
+                     "impl B { fn m(&self) -> i32 { 2 } }\n"
+                     "fn check_leak(opt: Option<B>) {\n"
+                     "    let _ = opt.map_or_else(|| { let _f = |z| z.m(); 0 }, |_o| 0);\n"
+                     "}\n"
+                     "fn check_starve(opt: Option<B>) {\n"
+                     "    let _ = opt.map_or_else(|| { let _f = |z| z; 0 }, |o| o.m());\n"
+                     "}\n");
+    ASSERT_NOT_NULL(r);
+    int leak_n = count_call_with_reason(r, "check_leak", "test.src.main.B.m", NULL);
+    int starve_n = count_call_with_reason(r, "check_starve", "test.src.main.B.m", NULL);
+    cbm_free_result(r);
+    ASSERT_EQ(leak_n, 0);
+    ASSERT_EQ(starve_n, 1);
+    PASS();
+}
+
+TEST(rustlsp_worf_hit4_tuple_struct_wildcard_and_rest_shift) {
+    CBMFileResult *r = extract_rust("struct A;\n"
+                                    "impl A { fn m(&self) {} }\n"
+                                    "struct B;\n"
+                                    "impl B { fn m(&self) {} }\n"
+                                    "enum Msg { Pair(A, B) }\n"
+                                    "fn check_wildcard(e: Msg) {\n"
+                                    "    match e { Msg::Pair(_, x) => x.m() }\n"
+                                    "}\n"
+                                    "fn check_rest(e: Msg) {\n"
+                                    "    match e { Msg::Pair(.., x) => x.m() }\n"
+                                    "}\n");
+    ASSERT_NOT_NULL(r);
+    int wc_a = count_call_with_reason(r, "check_wildcard", "test.src.main.A.m", NULL);
+    int wc_b = count_call_with_reason(r, "check_wildcard", "test.src.main.B.m", NULL);
+    int rs_a = count_call_with_reason(r, "check_rest", "test.src.main.A.m", NULL);
+    int rs_b = count_call_with_reason(r, "check_rest", "test.src.main.B.m", NULL);
+    cbm_free_result(r);
+    ASSERT_EQ(wc_a, 0);
+    ASSERT_EQ(wc_b, 1);
+    ASSERT_EQ(rs_a, 0);
+    /* `..` stops positional binding so x stays unknown instead of misbinding to A. */
+    ASSERT_EQ(rs_b, 0);
+    PASS();
+}
+
 void suite_rust_lsp(void) {
     /* Free function dispatch */
     RUN_TEST(rustlsp_free_function_call);
@@ -9046,4 +9135,8 @@ void suite_rust_lsp(void) {
     RUN_TEST(rustlsp_match_enum_negative_unknown_and_shadowed);
     RUN_TEST(rustlsp_closure_container_and_chain_inference);
     RUN_TEST(rustlsp_closure_negative_and_order);
+    RUN_TEST(rustlsp_worf_hit1_err_single_arg_result_alias);
+    RUN_TEST(rustlsp_worf_hit2_tuple_pattern_wildcard_index_shift);
+    RUN_TEST(rustlsp_worf_hit3_zero_param_closure_hint_leak);
+    RUN_TEST(rustlsp_worf_hit4_tuple_struct_wildcard_and_rest_shift);
 }
