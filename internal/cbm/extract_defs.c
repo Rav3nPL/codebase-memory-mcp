@@ -17217,6 +17217,98 @@ static void extract_vb_member_fields(CBMExtractCtx *ctx, TSNode child, const cha
     }
 }
 
+static void push_rust_field(CBMExtractCtx *ctx, const char *class_qn, const char *name,
+                            const char *type_text, TSNode node) {
+    if (!name || !name[0] || !type_text || !type_text[0]) {
+        return;
+    }
+    CBMArena *a = ctx->arena;
+    CBMDefinition def;
+    memset(&def, 0, sizeof(def));
+    def.name = name;
+    def.qualified_name = cbm_arena_sprintf(a, "%s.%s", class_qn, name);
+    def.label = "Field";
+    def.file_path = ctx->rel_path;
+    def.parent_class = class_qn;
+    def.return_type = type_text;
+    def.start_line = ts_node_start_point(node).row + TS_LINE_OFFSET;
+    def.end_line = ts_node_end_point(node).row + TS_LINE_OFFSET;
+    cbm_defs_push(&ctx->result->defs, a, def);
+}
+
+static void extract_rust_field_list(CBMExtractCtx *ctx, TSNode list_node, const char *class_qn,
+                                    const char *prefix) {
+    if (ts_node_is_null(list_node)) {
+        return;
+    }
+    CBMArena *a = ctx->arena;
+    const char *lk = ts_node_type(list_node);
+    if (strcmp(lk, "field_declaration_list") == 0) {
+        uint32_t nc = ts_node_named_child_count(list_node);
+        for (uint32_t i = 0; i < nc; i++) {
+            TSNode fd = ts_node_named_child(list_node, i);
+            if (strcmp(ts_node_type(fd), "field_declaration") != 0) {
+                continue;
+            }
+            TSNode fn = ts_node_child_by_field_name(fd, TS_FIELD("name"));
+            TSNode ft = ts_node_child_by_field_name(fd, TS_FIELD("type"));
+            if (ts_node_is_null(fn) || ts_node_is_null(ft)) {
+                continue;
+            }
+            char *fname = cbm_node_text(a, fn, ctx->source);
+            char *ftype = cbm_node_text(a, ft, ctx->source);
+            if (!fname || !fname[0]) {
+                continue;
+            }
+            const char *key = prefix ? cbm_arena_sprintf(a, "%s.%s", prefix, fname) : fname;
+            push_rust_field(ctx, class_qn, key, ftype, fd);
+        }
+    } else if (strcmp(lk, "ordered_field_declaration_list") == 0) {
+        TSTreeCursor cur = ts_tree_cursor_new(list_node);
+        uint32_t idx = 0;
+        for (bool more = ts_tree_cursor_goto_first_child(&cur); more;
+             more = ts_tree_cursor_goto_next_sibling(&cur)) {
+            const char *field = ts_tree_cursor_current_field_name(&cur);
+            if (!field || strcmp(field, "type") != 0) {
+                continue;
+            }
+            TSNode ft = ts_tree_cursor_current_node(&cur);
+            char *ftype = cbm_node_text(a, ft, ctx->source);
+            const char *key = prefix ? cbm_arena_sprintf(a, "%s.%u", prefix, idx)
+                                     : cbm_arena_sprintf(a, "%u", idx);
+            idx++;
+            push_rust_field(ctx, class_qn, key, ftype, ft);
+        }
+        ts_tree_cursor_delete(&cur);
+    }
+}
+
+static void extract_rust_extra_fields(CBMExtractCtx *ctx, TSNode body, const char *class_qn) {
+    const char *bk = ts_node_type(body);
+    if (strcmp(bk, "ordered_field_declaration_list") == 0) {
+        extract_rust_field_list(ctx, body, class_qn, NULL);
+        return;
+    }
+    if (strcmp(bk, "enum_variant_list") == 0) {
+        uint32_t vc = ts_node_named_child_count(body);
+        for (uint32_t i = 0; i < vc; i++) {
+            TSNode variant = ts_node_named_child(body, i);
+            if (strcmp(ts_node_type(variant), "enum_variant") != 0) {
+                continue;
+            }
+            TSNode vn = ts_node_child_by_field_name(variant, TS_FIELD("name"));
+            TSNode vbody = ts_node_child_by_field_name(variant, TS_FIELD("body"));
+            if (ts_node_is_null(vn) || ts_node_is_null(vbody)) {
+                continue;
+            }
+            char *vname = cbm_node_text(ctx->arena, vn, ctx->source);
+            if (vname && vname[0]) {
+                extract_rust_field_list(ctx, vbody, class_qn, vname);
+            }
+        }
+    }
+}
+
 static void extract_class_fields(CBMExtractCtx *ctx, TSNode class_node, const char *class_qn,
                                  const CBMLangSpec *spec) {
     if (!spec->field_node_types || !spec->field_node_types[0]) {
@@ -17228,6 +17320,12 @@ static void extract_class_fields(CBMExtractCtx *ctx, TSNode class_node, const ch
         body = go_normalize_struct_body(body);
     }
     if (ts_node_is_null(body)) {
+        return;
+    }
+    if (ctx->language == CBM_LANG_RUST &&
+        (strcmp(ts_node_type(body), "ordered_field_declaration_list") == 0 ||
+         strcmp(ts_node_type(body), "enum_variant_list") == 0)) {
+        extract_rust_extra_fields(ctx, body, class_qn);
         return;
     }
 

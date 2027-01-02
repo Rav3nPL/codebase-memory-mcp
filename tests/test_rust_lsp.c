@@ -8243,6 +8243,151 @@ TEST(rustlsp_followup_b_pathological_no_hang) {
     PASS();
 }
 
+TEST(rustlsp_match_enum_struct_and_tuple_variants) {
+    CBMFileResult *r = extract_rust("struct Unit;\n"
+                                    "impl Unit { fn act(&self) {} }\n"
+                                    "struct ErrVal;\n"
+                                    "impl ErrVal { fn fail(&self) {} }\n"
+                                    "struct Wrap(Unit);\n"
+                                    "enum Msg { Named { u: Unit }, Tuple(Unit) }\n"
+                                    "fn check_match(e: Msg, w: Wrap, res: Result<Unit, ErrVal>) {\n"
+                                    "    match e {\n"
+                                    "        Msg::Named { u, .. } => u.act(),\n"
+                                    "        Msg::Tuple(t) => t.act(),\n"
+                                    "    }\n"
+                                    "    match e {\n"
+                                    "        Named { u, .. } => u.act(),\n"
+                                    "        _ => {}\n"
+                                    "    }\n"
+                                    "    match e {\n"
+                                    "        Named { u: alias, .. } => alias.act(),\n"
+                                    "        _ => {}\n"
+                                    "    }\n"
+                                    "    if let Named { u, .. } = e {\n"
+                                    "        u.act();\n"
+                                    "    }\n"
+                                    "    match w {\n"
+                                    "        Wrap(u) => u.act(),\n"
+                                    "    }\n"
+                                    "    match res {\n"
+                                    "        Ok(u) => u.act(),\n"
+                                    "        Err(er) => er.fail(),\n"
+                                    "    }\n"
+                                    "}\n");
+    ASSERT_NOT_NULL(r);
+    int act_n = count_call_with_reason(r, "check_match", "test.src.main.Unit.act", NULL);
+    int fail_n = count_call_with_reason(r, "check_match", "test.src.main.ErrVal.fail", NULL);
+    cbm_free_result(r);
+    ASSERT_EQ(act_n, 7);
+    ASSERT_EQ(fail_n, 1);
+    PASS();
+}
+
+TEST(rustlsp_match_enum_negative_unknown_and_shadowed) {
+    CBMFileResult *r = extract_rust("struct Unit;\n"
+                                    "impl Unit { fn act(&self) {} }\n"
+                                    "struct Other;\n"
+                                    "impl Other { fn act(&self) {} }\n"
+                                    "enum Msg { Named { u: Unit }, Tuple(Unit) }\n"
+                                    "fn unknown_variant_fn(e: Msg) {\n"
+                                    "    match e {\n"
+                                    "        Msg::Unknown { u } => u.act(),\n"
+                                    "        Msg::Bogus(u) => u.act(),\n"
+                                    "        _ => {}\n"
+                                    "    }\n"
+                                    "}\n"
+                                    "fn shadowed_local_fn(e: Msg) {\n"
+                                    "    match e {\n"
+                                    "        Msg::Named { u } => { let u = Other {}; u.act(); }\n"
+                                    "        _ => {}\n"
+                                    "    }\n"
+                                    "}\n");
+    ASSERT_NOT_NULL(r);
+    int unk_n = count_call_with_reason(r, "unknown_variant_fn", "test.src.main.Unit.act", NULL);
+    int sh_unit = count_call_with_reason(r, "shadowed_local_fn", "test.src.main.Unit.act", NULL);
+    int sh_other = count_call_with_reason(r, "shadowed_local_fn", "test.src.main.Other.act", NULL);
+    cbm_free_result(r);
+    ASSERT_EQ(unk_n, 0);
+    ASSERT_EQ(sh_unit, 0);
+    ASSERT_EQ(sh_other, 1);
+    PASS();
+}
+
+TEST(rustlsp_closure_container_and_chain_inference) {
+    CBMFileResult *r =
+        extract_rust("struct A;\n"
+                     "impl A { fn m(&self) -> i32 { 1 } }\n"
+                     "struct B;\n"
+                     "impl B { fn m(&self) -> i32 { 2 } }\n"
+                     "struct C;\n"
+                     "impl C { fn m(&self) -> i32 { 3 } }\n"
+                     "struct ErrBox;\n"
+                     "impl ErrBox { fn err_m(&self) {} }\n"
+                     "fn all() -> Vec<B> { Vec::new() }\n"
+                     "fn fallback() -> i32 { 0 }\n"
+                     "fn consume(_x: i32) {}\n"
+                     "impl B {\n"
+                     "    fn check_all(&self) {\n"
+                     "        let _ = all().iter().find(|x| x.m() > 0);\n"
+                     "    }\n"
+                     "}\n"
+                     "fn check_chain(xs: Vec<B>, opt: Option<B>, res: Result<B, ErrBox>) {\n"
+                     "    let _ = xs.iter().filter(|a| a.m() > 0).find(|b| b.m() > 0);\n"
+                     "    let _ = opt.map(|o| consume(o.m()));\n"
+                     "    let _ = opt.map_or_else(|| fallback(), |o| o.m());\n"
+                     "    let _ = opt.as_ref().copied().filter(|o| o.m() > 0);\n"
+                     "    let _ = res.map_err(|e| e.err_m());\n"
+                     "    let _ = res.or_else(|e| { e.err_m(); Err(e) });\n"
+                     "    let mut v = xs;\n"
+                     "    v.sort_by(|a, b| a.m().cmp(&b.m()));\n"
+                     "    let _ = v.iter().fold(0, |acc, x| acc + x.m());\n"
+                     "}\n");
+    ASSERT_NOT_NULL(r);
+    int all_b = count_call_with_reason(r, "B.check_all", "test.src.main.B.m", NULL);
+    int all_a = count_call_with_reason(r, "B.check_all", "test.src.main.A.m", NULL);
+    int all_c = count_call_with_reason(r, "B.check_all", "test.src.main.C.m", NULL);
+    int ch_b = count_call_with_reason(r, "check_chain", "test.src.main.B.m", NULL);
+    int ch_a = count_call_with_reason(r, "check_chain", "test.src.main.A.m", NULL);
+    int ch_err = count_call_with_reason(r, "check_chain", "test.src.main.ErrBox.err_m", NULL);
+    cbm_free_result(r);
+    ASSERT_EQ(all_b, 1);
+    ASSERT_EQ(all_a, 0);
+    ASSERT_EQ(all_c, 0);
+    /* filter(1) + find(1) + map(1) + map_or_else(1) + as_ref.copied.filter(1) + sort_by(2) +
+     * fold(1) = 8 */
+    ASSERT_EQ(ch_b, 8);
+    ASSERT_EQ(ch_a, 0);
+    ASSERT_EQ(ch_err, 2);
+    PASS();
+}
+
+TEST(rustlsp_closure_negative_and_order) {
+    CBMFileResult *r =
+        extract_rust("struct B;\n"
+                     "impl B { fn m(&self) -> i32 { 2 } }\n"
+                     "struct Holder;\n"
+                     "impl Holder {\n"
+                     "    fn iter(&self) -> std::slice::Iter<'_, B> { todo!() }\n"
+                     "}\n"
+                     "fn helper<F>(_f: F) -> i32 { 0 }\n"
+                     "fn fold_acc_not_item(v: Vec<B>) {\n"
+                     "    let _ = v.iter().fold(0, |acc, _x| acc.m());\n"
+                     "}\n"
+                     "fn slice_iter_and_zero_param_order(h: Holder, opt: Option<B>) {\n"
+                     "    let _ = h.iter().find(|x| x.m() > 0);\n"
+                     "    let _ = opt.map_or_else(|| helper(|z| z.m()), |o| o.m());\n"
+                     "}\n");
+    ASSERT_NOT_NULL(r);
+    int acc_n = count_call_with_reason(r, "fold_acc_not_item", "test.src.main.B.m", NULL);
+    int ord_n =
+        count_call_with_reason(r, "slice_iter_and_zero_param_order", "test.src.main.B.m", NULL);
+    cbm_free_result(r);
+    ASSERT_EQ(acc_n, 0);
+    /* h.iter().find(|x| x.m()) (1) + opt.map_or_else(..., |o| o.m()) (1); z.m() is unknown (0) */
+    ASSERT_EQ(ord_n, 2);
+    PASS();
+}
+
 void suite_rust_lsp(void) {
     /* Free function dispatch */
     RUN_TEST(rustlsp_free_function_call);
@@ -8897,4 +9042,8 @@ void suite_rust_lsp(void) {
     RUN_TEST(rustlsp_worf_hit3_local_macro_pass_nested_call_arg_ref);
     RUN_TEST(rustlsp_worf_hit4_nested_bracket_macro_arg_ref);
     RUN_TEST(rustlsp_unknown_dsl_macro_fat_arrow_calls_resolve);
+    RUN_TEST(rustlsp_match_enum_struct_and_tuple_variants);
+    RUN_TEST(rustlsp_match_enum_negative_unknown_and_shadowed);
+    RUN_TEST(rustlsp_closure_container_and_chain_inference);
+    RUN_TEST(rustlsp_closure_negative_and_order);
 }

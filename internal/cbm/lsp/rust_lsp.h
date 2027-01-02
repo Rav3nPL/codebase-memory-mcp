@@ -154,6 +154,7 @@ typedef struct {
      * consumes it (and clears it) when binding params, so a chain like
      * `vec.iter().map(|x| x.method())` resolves `x.method()` correctly. */
     const CBMType *pending_closure_param_type;
+    uint8_t pending_closure_param_mask;
 
     /* User-defined `macro_rules!` definitions collected during the
      * pre-walk phase. Each rule stores its pattern + transcriber text;

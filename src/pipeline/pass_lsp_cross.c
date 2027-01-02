@@ -6047,6 +6047,7 @@ static const pxc_engine_t pxc_engines[] = {
      .run_one = pxc_rust_run_defs,
      .field_source = PXC_FIELDS_DEFS,
      .field_owner_label = "Struct",
+     .field_owner_label_alt = "Enum",
      .unfiltered_defs = true},
 };
 

@@ -26531,6 +26531,78 @@ TEST(pipeline_rust_field_type_hint_parallel_issue3006) {
     return rust_field_type_hint_case(52);
 }
 
+static int rust_cross_enum_and_closure_case(int pad_files) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_rust_ec_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+    write_temp_file(tmp, "Cargo.toml", "[package]\nname = \"ec\"\nversion = \"0.1.0\"\n");
+    write_temp_file(tmp, "src/lib.rs", "pub mod types;\npub mod use_ev;\n");
+    write_temp_file(tmp, "src/types.rs",
+                    "pub struct Item;\n\nimpl Item {\n"
+                    "    pub fn ping_named(&self) -> bool { true }\n"
+                    "    pub fn ping_tuple(&self) -> bool { true }\n"
+                    "    pub fn ping_filter(&self) -> bool { true }\n"
+                    "    pub fn ping_find(&self) -> bool { true }\n"
+                    "}\n\n"
+                    "pub struct Decoy;\n\nimpl Decoy {\n"
+                    "    pub fn ping_named(&self) -> bool { false }\n"
+                    "    pub fn ping_tuple(&self) -> bool { false }\n"
+                    "    pub fn ping_filter(&self) -> bool { false }\n"
+                    "    pub fn ping_find(&self) -> bool { false }\n"
+                    "}\n\n"
+                    "pub enum Event {\n"
+                    "    Named { item: Item },\n"
+                    "    Tuple(Item),\n"
+                    "}\n");
+    write_temp_file(
+        tmp, "src/use_ev.rs",
+        "use crate::types::{Event, Item};\n\n"
+        "pub fn handle(ev: Event, items: Vec<Item>) {\n"
+        "    match ev {\n"
+        "        Event::Named { item, .. } => { item.ping_named(); }\n"
+        "        Event::Tuple(item) => { item.ping_tuple(); }\n"
+        "    }\n"
+        "    let _ = items.iter().filter(|a| a.ping_filter()).find(|b| b.ping_find());\n"
+        "}\n");
+    cbm_pipeline_t *p = NULL;
+    cbm_store_t *s = rust_fixture_run(tmp, pad_files, "rust_ec.db", &p);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+    static const char types_rs[] = "src/types.rs";
+
+    int n1 = named_edge_to_file_count(s, project, "CALLS", "handle", "ping_named", types_rs);
+    int n2 = named_edge_to_file_count(s, project, "CALLS", "handle", "ping_tuple", types_rs);
+    int n3 = named_edge_to_file_count(s, project, "CALLS", "handle", "ping_filter", types_rs);
+    int n4 = named_edge_to_file_count(s, project, "CALLS", "handle", "ping_find", types_rs);
+    int d1 = labeled_edge_count(s, project, "CALLS", "handle", "ping_named", "Method");
+    int d2 = labeled_edge_count(s, project, "CALLS", "handle", "ping_tuple", "Method");
+    int d3 = labeled_edge_count(s, project, "CALLS", "handle", "ping_filter", "Method");
+    int d4 = labeled_edge_count(s, project, "CALLS", "handle", "ping_find", "Method");
+
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    th_rmtree(tmp);
+    ASSERT_EQ(n1, 1);
+    ASSERT_EQ(n2, 1);
+    ASSERT_EQ(n3, 1);
+    ASSERT_EQ(n4, 1);
+    ASSERT_EQ(d1, 1);
+    ASSERT_EQ(d2, 1);
+    ASSERT_EQ(d3, 1);
+    ASSERT_EQ(d4, 1);
+    PASS();
+}
+
+TEST(pipeline_rust_cross_enum_and_closure_sequential) {
+    return rust_cross_enum_and_closure_case(0);
+}
+
+TEST(pipeline_rust_cross_enum_and_closure_parallel) {
+    return rust_cross_enum_and_closure_case(52);
+}
+
 static int count_nodes_named(cbm_store_t *s, const char *project, const char *name);
 
 /* Fixture for the #1942 bare-reference-vs-Field probes: a Go struct field
@@ -65729,6 +65801,8 @@ SUITE(pipeline_d) {
     RUN_TEST(pipeline_rust_generic_call_incremental_matches_full);
     RUN_TEST(pipeline_rust_field_type_hint_sequential_issue3006);
     RUN_TEST(pipeline_rust_field_type_hint_parallel_issue3006);
+    RUN_TEST(pipeline_rust_cross_enum_and_closure_sequential);
+    RUN_TEST(pipeline_rust_cross_enum_and_closure_parallel);
     RUN_TEST(pipeline_go_bare_ref_never_binds_field);
     RUN_TEST(pipeline_go_bare_ref_never_binds_field_parallel);
     RUN_TEST(pipeline_c_bare_ref_never_binds_field);
