@@ -6520,48 +6520,6 @@ static bool python_callee_is_bound_parameter(CBMExtractCtx *ctx, WalkState *stat
     return cbm_walk_python_param_is_bound(state, callee_name);
 }
 
-static bool rust_pattern_binds(CBMExtractCtx *ctx, TSNode pattern, const char *name) {
-    if (ts_node_is_null(pattern)) {
-        return false;
-    }
-    if (strcmp(ts_node_type(pattern), "mut_pattern") == 0) {
-        pattern = ts_node_named_child(pattern, ts_node_named_child_count(pattern) - 1);
-    }
-    return strcmp(ts_node_type(pattern), "identifier") == 0 &&
-           strcmp(cbm_node_text(ctx->arena, pattern, ctx->source), name) == 0;
-}
-
-/* Whether a parameter or an earlier `let` of the enclosing function binds the callee. */
-static bool rust_callee_is_local(CBMExtractCtx *ctx, TSNode call, TSNode callee) {
-    const char *name = cbm_node_text(ctx->arena, callee, ctx->source);
-    for (TSNode n = call; name && !ts_node_is_null(n); n = ts_node_parent(n)) {
-        for (TSNode s = ts_node_prev_named_sibling(n); !ts_node_is_null(s);
-             s = ts_node_prev_named_sibling(s)) {
-            if (strcmp(ts_node_type(s), "let_declaration") == 0 &&
-                rust_pattern_binds(ctx, ts_node_child_by_field_name(s, TS_FIELD("pattern")),
-                                   name)) {
-                return true;
-            }
-        }
-        bool function = strcmp(ts_node_type(n), "function_item") == 0;
-        if (function || strcmp(ts_node_type(n), "closure_expression") == 0) {
-            TSNode params = ts_node_child_by_field_name(n, TS_FIELD("parameters"));
-            uint32_t count = ts_node_is_null(params) ? 0 : ts_node_named_child_count(params);
-            for (uint32_t i = 0; i < count; i++) {
-                TSNode param = ts_node_named_child(params, i);
-                TSNode pattern = ts_node_child_by_field_name(param, TS_FIELD("pattern"));
-                if (rust_pattern_binds(ctx, ts_node_is_null(pattern) ? param : pattern, name)) {
-                    return true;
-                }
-            }
-        }
-        if (function) {
-            break;
-        }
-    }
-    return false;
-}
-
 static bool is_objectscript_language(CBMLanguage language) {
     return language == CBM_LANG_OBJECTSCRIPT_UDL || language == CBM_LANG_OBJECTSCRIPT_ROUTINE;
 }
@@ -7656,13 +7614,6 @@ CBMInvocationDescriptor handle_calls(CBMExtractCtx *ctx, TSNode node, const CBML
                     call.receiver_is_self_attribute = python_receiver_rooted_at_self(ctx, obj);
                 } else if (!ts_node_is_null(fn) && strcmp(ts_node_type(fn), "identifier") == 0) {
                     call.callee_is_locally_bound = python_callee_is_bound_parameter(ctx, state, fn);
-                }
-            }
-            if (ctx->language == CBM_LANG_RUST &&
-                strcmp(ts_node_type(node), "call_expression") == 0) {
-                TSNode fn = ts_node_child_by_field_name(node, TS_FIELD("function"));
-                if (!ts_node_is_null(fn) && strcmp(ts_node_type(fn), "identifier") == 0) {
-                    call.callee_is_locally_bound = rust_callee_is_local(ctx, node, fn);
                 }
             }
             // TS/JS/TSX receiver-aware guard (#592/#606 direction; same intent

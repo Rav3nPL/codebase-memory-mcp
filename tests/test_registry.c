@@ -3378,7 +3378,6 @@ TEST(local_binding_suppress_keeps_unshadowed_and_strong_strategies) {
     ASSERT_TRUE(cbm_weak_local_binding_guard_lang(CBM_LANG_TYPESCRIPT));
     ASSERT_TRUE(cbm_weak_local_binding_guard_lang(CBM_LANG_TSX));
     ASSERT_TRUE(cbm_weak_local_binding_guard_lang(CBM_LANG_ARKTS));
-    ASSERT_TRUE(cbm_weak_local_binding_guard_lang(CBM_LANG_RUST));
     ASSERT_FALSE(cbm_weak_local_binding_guard_lang(CBM_LANG_GO));
     ASSERT_FALSE(cbm_weak_local_binding_guard_lang(CBM_LANG_VUE));
     /* No match (NULL/empty strategy) → nothing to suppress. */

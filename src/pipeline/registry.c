@@ -1215,7 +1215,7 @@ bool cbm_suppress_weak_local_binding_call(bool enabled, bool callee_is_locally_b
  * not for this guard. One list for both resolvers. */
 bool cbm_weak_local_binding_guard_lang(CBMLanguage lang) {
     return lang == CBM_LANG_PYTHON || lang == CBM_LANG_JAVASCRIPT || lang == CBM_LANG_TYPESCRIPT ||
-           lang == CBM_LANG_TSX || lang == CBM_LANG_ARKTS || lang == CBM_LANG_RUST;
+           lang == CBM_LANG_TSX || lang == CBM_LANG_ARKTS;
 }
 
 /* A module specifier that names a path inside the indexed tree ("./x", "../x",
