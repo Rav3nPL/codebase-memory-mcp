@@ -1600,6 +1600,17 @@ TEST(rustlsp_macro_rules_guessed_expansion_has_no_carrier) {
                           "fn run() { m!(); }\n",
                           "wrong_fn"),
               0);
+    const char *attrs[] = {"#[cfg(feature = \"x\")]\n", "#[cfg_attr(test, macro_export)]\n",
+                           "#[cfg(unix)]\n// why\n#[allow(unused_macros)]\n",
+                           "#[allow(unused_macros)]\n"};
+    for (int i = 0; i < 4; i++) {
+        char src[256];
+        (void)snprintf(src, sizeof(src),
+                       "%smacro_rules! m { () => {{ wrong_fn() }}; }\n"
+                       "fn wrong_fn() {}\nfn run() { m!(); }\n",
+                       attrs[i]);
+        ASSERT_EQ(carriers_of(src, "wrong_fn"), i == 3);
+    }
     PASS();
 }
 

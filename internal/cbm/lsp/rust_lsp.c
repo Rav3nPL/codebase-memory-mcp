@@ -3557,6 +3557,7 @@ typedef struct RustMacroRule {
     uint32_t definition_end_byte;
     uint32_t scope_start_byte;
     uint32_t scope_end_byte;
+    bool conditional;
 } RustMacroRule;
 
 /* Strip a single outer pair of matching brackets from a token-tree
@@ -3571,6 +3572,22 @@ static void rust_macro_strip_outer(const char *tt, int len, const char **out_tex
         *out_text = tt;
         *out_len = len;
     }
+}
+
+/* The build may drop a `#[cfg]` definition, so its expansion is not proven. */
+static bool rust_has_cfg_attribute(RustLSPContext *ctx, TSNode item) {
+    for (TSNode p = ts_node_prev_named_sibling(item); !ts_node_is_null(p);
+         p = ts_node_prev_named_sibling(p)) {
+        if (strstr(ts_node_type(p), "comment"))
+            continue;
+        if (strcmp(ts_node_type(p), "attribute_item") != 0)
+            break;
+        TSNode path = ts_node_named_child(ts_node_named_child(p, 0), 0);
+        char *name = ts_node_is_null(path) ? NULL : rust_node_text(ctx, path);
+        if (name && (strcmp(name, "cfg") == 0 || strcmp(name, "cfg_attr") == 0))
+            return true;
+    }
+    return false;
 }
 
 static void rust_record_macro_rule(RustLSPContext *ctx, const char *macro_name, TSNode pattern,
@@ -3598,6 +3615,7 @@ static void rust_record_macro_rule(RustLSPContext *ctx, const char *macro_name, 
     r->definition_end_byte = ts_node_end_byte(definition);
     r->scope_start_byte = ts_node_start_byte(scope);
     r->scope_end_byte = ts_node_end_byte(scope);
+    r->conditional = rust_has_cfg_attribute(ctx, definition);
 
     /* Cache pattern text for matching at invocation time. */
     if (!ts_node_is_null(pattern)) {
@@ -4138,11 +4156,11 @@ static char *macro_substitute(CBMArena *arena, const char *xs, int xs_len, const
  * function and walk it for calls. */
 extern const TSLanguage *tree_sitter_rust(void);
 /* A call site is given only where nothing is guessed: a direct invocation of the
- * one empty-pattern arm of that name, defining no function, with no macro from
+ * one empty-pattern arm of that name, not under `#[cfg]`, defining no function, with no macro from
  * another file or block-local definition that could shadow it. */
 static bool rust_macro_may_be_sited(RustLSPContext *ctx, const char *mname,
                                     const RustMacroRule *visible, TSNode invocation) {
-    if (ctx->source != ctx->root_source || !visible->pattern_text || !visible->transcriber_text ||
+    if (ctx->source != ctx->root_source || visible->conditional || !visible->pattern_text || !visible->transcriber_text ||
         macro_skip_ws(visible->pattern_text, visible->pattern_len, 0) != visible->pattern_len ||
         strstr(ctx->source, "macro_use"))
         return false;

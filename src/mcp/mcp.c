@@ -11185,7 +11185,7 @@ static const cbm_edge_info_t *trace_predecessor_edge(const trace_edge_context_t 
 
 /* "reference" when every edge that can precede this row is CALL_REFERENCE (only
  * passed as a value on this path), "-" when one of them is not, and "?" when
- * neither is proven: capped edge data, or a call only from a hidden test row. */
+ * neither is proven: capped edge data, or a relation only to a hidden test row. */
 static const char *trace_via(const trace_edge_context_t *ctx, const cbm_node_hop_t *hop_node) {
     bool referenced = false;
     bool hidden_call = false;
@@ -11196,9 +11196,9 @@ static const char *trace_via(const trace_edge_context_t *ctx, const cbm_node_hop
             /* A caller that is no longer among the rows was a filtered test. */
             int64_t row_end = ctx->inbound ? edge->source_id : edge->target_id;
             int64_t other = ctx->inbound ? edge->target_id : edge->source_id;
-            hidden_call = hidden_call || (!reference && row_end == hop_node->node.id &&
-                                          !trace_root_contains(ctx, other) &&
-                                          trace_hop_for_node(ctx, other) == CBM_NOT_FOUND);
+            hidden_call =
+                hidden_call || (row_end == hop_node->node.id && !trace_root_contains(ctx, other) &&
+                                trace_hop_for_node(ctx, other) == CBM_NOT_FOUND);
             continue;
         }
         if (!reference) {
