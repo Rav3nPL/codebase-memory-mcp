@@ -15424,7 +15424,7 @@ TEST(tool_trace_path_inbound_is_unknown_for_a_call_in_an_unsited_macro_body) {
         const char *total;
         const char *relation;
     } want[] = {{"helper", "0", "unknown"}, {"far", "0", "unknown"},  {"armed", "0", "unknown"},
-                {"inner_only", "0", "unknown"}, {"sited", "1", "eq"}, {"quoted", "0", "eq"},
+                {"inner_only", "0", "unknown"}, {"sited", "1", "unknown"}, {"quoted", "0", "eq"},
                 {"dormant", "0", "unknown"},    {"lonely", "0", "eq"},
                 {"at_module", "0", "unknown"},  {"inline", "0", "eq"},
                 {"defined", "0", "eq"},         {"meta", "0", "eq"},

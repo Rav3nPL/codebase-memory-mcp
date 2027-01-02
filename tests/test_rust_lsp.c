@@ -1616,10 +1616,38 @@ TEST(rustlsp_macro_rules_body_is_read_as_tokens) {
                   0);
     }
     ASSERT_EQ(macro_records_of(MACRO_BODY(""), "m"), 0);
-    /* A macro that may be sited leaves no record. */
-    ASSERT_EQ(macro_records_of("macro_rules! m { () => {{ called() }}; }\nfn run() { m!(); }\n",
-                               "called"),
-              0);
+    PASS();
+}
+
+TEST(rustlsp_macro_rules_sited_definition_still_records) {
+    const char *uses[] = {"fn run() { println!(\"{}\", m!()); }\n",
+                          "fn run() { let _ = vec![m!()]; }\n", "const C: u8 = m!();\n",
+                          "static S: u8 = m!();\n", "fn run() { crate::m!(); }\n",
+                          "fn run() { m!(); }\n"};
+    for (size_t i = 0; i < sizeof(uses) / sizeof(uses[0]); i++) {
+        char src[256];
+        (void)snprintf(src, sizeof(src), "macro_rules! m { () => {{ called() }}; }\n%s", uses[i]);
+        ASSERT_EQ(macro_records_of(src, "called"), 1);
+    }
+    PASS();
+}
+
+/* Records of `deep` wrapped in `n` nested calls inside a macro body. */
+static int macro_records_at_depth(int n) {
+    char src[2048];
+    size_t at = (size_t)snprintf(src, sizeof(src), "macro_rules! m { () => {{ ");
+    for (int i = 0; i < n; i++)
+        at += (size_t)snprintf(src + at, sizeof(src) - at, "f(");
+    at += (size_t)snprintf(src + at, sizeof(src) - at, "deep()");
+    for (int i = 0; i < n; i++)
+        src[at++] = ')';
+    (void)snprintf(src + at, sizeof(src) - at, " }}; }\n");
+    return macro_records_of(src, "deep");
+}
+
+TEST(rustlsp_macro_rules_depth_is_capped) {
+    ASSERT_EQ(macro_records_at_depth(10), 1);
+    ASSERT_EQ(macro_records_at_depth(400), 0);
     PASS();
 }
 
@@ -8061,6 +8089,8 @@ void suite_rust_lsp(void) {
     RUN_TEST(rustlsp_macro_rules_guessed_expansion_has_no_carrier);
     RUN_TEST(rustlsp_macro_rules_definition_records_for_any_invocation);
     RUN_TEST(rustlsp_macro_rules_body_is_read_as_tokens);
+    RUN_TEST(rustlsp_macro_rules_sited_definition_still_records);
+    RUN_TEST(rustlsp_macro_rules_depth_is_capped);
     RUN_TEST(rustlsp_ordinary_same_leaf_calls_join_by_exact_site);
     RUN_TEST(rustlsp_crossfile_free_function);
 

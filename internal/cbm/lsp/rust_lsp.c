@@ -6380,19 +6380,7 @@ static bool rust_token_is(RustLSPContext *ctx, TSNode node, const char *text) {
     return have && strcmp(have, text) == 0;
 }
 
-static TSNode rust_token_after(TSNode node) {
-    do {
-        node = ts_node_next_sibling(node);
-    } while (!ts_node_is_null(node) && ts_node_is_extra(node));
-    return node;
-}
-
-static TSNode rust_token_before(TSNode node) {
-    do {
-        node = ts_node_prev_sibling(node);
-    } while (!ts_node_is_null(node) && ts_node_is_extra(node));
-    return node;
-}
+enum { RUST_MACRO_TOKEN_MAX_DEPTH = 256 };
 
 static bool rust_token_opens(RustLSPContext *ctx, TSNode node, char bracket) {
     return !ts_node_is_null(node) && strcmp(ts_node_type(node), "token_tree") == 0 &&
@@ -6401,72 +6389,70 @@ static bool rust_token_opens(RustLSPContext *ctx, TSNode node, char bracket) {
 
 /* `name(..)` or `name::<..>(..)`; a method, a `Type::name` or a `fn name` names no project
  * function. */
-static bool rust_token_is_call(RustLSPContext *ctx, TSNode name) {
-    TSNode prev = rust_token_before(name);
+static bool rust_token_is_call(RustLSPContext *ctx, const TSNode *tok, uint32_t n, uint32_t at) {
+    TSNode none = {0};
+    TSNode prev = at > 0 ? tok[at - 1] : none;
     if (rust_token_is(ctx, prev, ".") || rust_token_is(ctx, prev, "fn"))
         return false;
     if (rust_token_is(ctx, prev, "::")) {
-        TSNode owner = rust_token_before(prev);
+        TSNode owner = at > 1 ? tok[at - 2] : none;
         char *text = ts_node_is_null(owner) ? NULL : rust_node_text(ctx, owner);
         if (text && (isupper((unsigned char)text[0]) || text[0] == '>'))
             return false;
     }
-    TSNode next = rust_token_after(name);
-    TSNode open = ts_node_is_null(next) ? next : rust_token_after(next);
-    char *first = ts_node_is_null(open) ? NULL : rust_node_text(ctx, open);
-    if (rust_token_is(ctx, next, "::") && first && first[0] == '<') {
+    uint32_t next = at + 1;
+    char *first = next + 1 < n ? rust_node_text(ctx, tok[next + 1]) : NULL;
+    if (first && first[0] == '<' && rust_token_is(ctx, tok[next], "::")) {
         int depth = 0;
-        for (next = open; !ts_node_is_null(next); next = rust_token_after(next)) {
-            for (const char *c = rust_node_text(ctx, next); c && *c; c++)
+        for (next++; next < n; next++) {
+            for (const char *c = rust_node_text(ctx, tok[next]); c && *c; c++)
                 depth += (*c == '<') - (*c == '>');
             if (depth <= 0)
                 break;
         }
-        if (!ts_node_is_null(next))
-            next = rust_token_after(next);
+        next++;
     }
-    return rust_token_opens(ctx, next, '(');
+    return next < n && rust_token_opens(ctx, tok[next], '(');
 }
 
-static void rust_note_token_calls(RustLSPContext *ctx, TSNode tree) {
+/* Siblings are read into an array: asking tree-sitter for each neighbour is quadratic. */
+static void rust_note_token_calls(RustLSPContext *ctx, TSNode tree, int depth) {
     uint32_t nc = ts_node_child_count(tree);
-    for (uint32_t i = 0; i < nc; i++) {
-        TSNode c = ts_node_child(tree, i);
-        if (rust_token_opens(ctx, c, '[')) {
-            TSNode hash = rust_token_before(c);
-            if (rust_token_is(ctx, hash, "!"))
-                hash = rust_token_before(hash);
-            if (rust_token_is(ctx, hash, "#"))
+    if (nc == 0 || depth >= RUST_MACRO_TOKEN_MAX_DEPTH)
+        return;
+    TSNode *tok = cbm_arena_alloc(ctx->arena, nc * sizeof(*tok));
+    if (!tok)
+        return;
+    uint32_t n = 0;
+    TSTreeCursor cur = ts_tree_cursor_new(tree);
+    for (bool more = ts_tree_cursor_goto_first_child(&cur); more && n < nc;
+         more = ts_tree_cursor_goto_next_sibling(&cur)) {
+        TSNode c = ts_tree_cursor_current_node(&cur);
+        if (!ts_node_is_extra(c))
+            tok[n++] = c;
+    }
+    ts_tree_cursor_delete(&cur);
+    for (uint32_t i = 0; i < n; i++) {
+        TSNode c = tok[i];
+        if (i > 0 && rust_token_opens(ctx, c, '[')) {
+            uint32_t hash = i - 1;
+            if (hash > 0 && rust_token_is(ctx, tok[hash], "!"))
+                hash--;
+            if (rust_token_is(ctx, tok[hash], "#"))
                 continue;
         }
-        if (strcmp(ts_node_type(c), "identifier") == 0 && rust_token_is_call(ctx, c))
+        if (strcmp(ts_node_type(c), "identifier") == 0 && rust_token_is_call(ctx, tok, n, i))
             rust_emit_unresolved_call(ctx, rust_node_text(ctx, c), "rust_macro_transcriber");
-        rust_note_token_calls(ctx, c);
+        rust_note_token_calls(ctx, c, depth + 1);
     }
 }
 
-/* A macro another body invokes expands unsited there, whatever its own shape. */
-static bool rust_macro_is_nested(const RustLSPContext *ctx, const char *mname) {
-    size_t len = strlen(mname);
-    for (int i = 0; i < ctx->macro_rules_count; i++) {
-        const char *body = ctx->macro_rules_arr[i]->transcriber_text;
-        for (const char *at = body ? strstr(body, mname) : NULL; at; at = strstr(at + len, mname)) {
-            if (at[len] == '!' &&
-                (at == body || (!isalnum((unsigned char)at[-1]) && at[-1] != '_')))
-                return true;
-        }
-    }
-    return false;
-}
-
-/* An unsited expansion makes no edge; these records keep its callees' callers "unknown". */
+/* An expansion may make no edge; these records keep its callees' callers "unknown". */
 static void rust_note_macro_definitions(RustLSPContext *ctx) {
     const char *saved = ctx->enclosing_func_qn;
     ctx->enclosing_func_qn = ctx->module_qn;
     for (int i = 0; i < ctx->macro_rules_count; i++) {
-        const RustMacroRule *rule = ctx->macro_rules_arr[i];
-        if (!rust_macro_def_may_be_sited(ctx, rule) || rust_macro_is_nested(ctx, rule->macro_name))
-            rust_note_token_calls(ctx, rule->transcriber);
+        rust_note_token_calls(ctx, ctx->macro_rules_arr[i]->transcriber, 0);
     }
     ctx->enclosing_func_qn = saved;
 }
