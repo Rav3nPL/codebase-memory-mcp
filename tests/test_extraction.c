@@ -19474,6 +19474,13 @@ TEST(extract_rust_cfg_test_scope_marks_is_test) {
                                "    impl super::S { fn t_method() {} }\n"
                                "}\n"
                                "#[cfg(all(test, unix))]\nmod both { fn t_both() {} }\n"
+                               "#[cfg(all(unix,test,not(windows)))]\nfn t_middle() {}\n"
+                               "#[cfg(all(unix, /* c */ test // d\n,))]\nfn t_comments() {}\n"
+                               "#[cfg(test,)]\nfn t_comma() {}\n"
+                               "#[cfg(not(all(unix, test)))]\nfn p_not_all() {}\n"
+                               "#[cfg(any(unix, all(unix, test)))]\nfn p_any_all() {}\n"
+                               "#[cfg(all(test = \"x\", unix))]\nfn p_value() {}\n"
+                               "#[cfg(all())]\nfn p_empty() {}\n"
                                "#[cfg(test)]\nfn t_free() {}\n"
                                "#[cfg(test)]\nimpl S { fn t_impl() {} }\n"
                                "fn p_after() {}\n",
@@ -19496,8 +19503,8 @@ TEST(extract_rust_cfg_test_scope_marks_is_test) {
         }
     }
     cbm_free_result(r);
-    ASSERT_EQ(tests, 6);
-    ASSERT_EQ(others, 6);
+    ASSERT_EQ(tests, 9);
+    ASSERT_EQ(others, 10);
     ASSERT_EQ(wrong, 0);
     PASS();
 }

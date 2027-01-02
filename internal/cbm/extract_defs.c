@@ -5171,20 +5171,53 @@ static bool rust_def_is_test(const char *const *decorators) {
     return false;
 }
 
+static TSNode rust_cfg_token(TSNode node, bool forward) {
+    do {
+        node = forward ? ts_node_next_sibling(node) : ts_node_prev_sibling(node);
+    } while (!ts_node_is_null(node) && ts_node_is_extra(node));
+    return node;
+}
+
+/* `test` as a whole item of a cfg list; `test = ".."` is another predicate. */
+static bool rust_cfg_item_is_test(CBMArena *a, TSNode item, const char *source) {
+    TSNode next = rust_cfg_token(item, true);
+    const char *end = ts_node_is_null(next) ? "" : ts_node_type(next);
+    return strcmp(ts_node_type(item), "identifier") == 0 &&
+           strcmp(cbm_node_text(a, item, source), "test") == 0 &&
+           (strcmp(end, ",") == 0 || strcmp(end, ")") == 0);
+}
+
 /* #[cfg(test)] or a cfg(all(..)) that requires test; any() and not() also build in production. */
-static bool rust_attr_is_cfg_test(const char *attr) {
-    char flat[CBM_SZ_256];
-    size_t n = 0;
-    for (const char *p = attr; p && *p && n + 1 < sizeof(flat); p++) {
-        if (!isspace((unsigned char)*p)) {
-            flat[n++] = *p;
+static bool rust_attr_is_cfg_test(CBMArena *a, TSNode item, const char *source) {
+    TSNode attr = ts_node_named_child(item, 0);
+    TSNode args =
+        ts_node_is_null(attr) ? attr : ts_node_child_by_field_name(attr, TS_FIELD("arguments"));
+    if (ts_node_is_null(args) ||
+        strcmp(cbm_node_text(a, ts_node_named_child(attr, 0), source), "cfg") != 0) {
+        return false;
+    }
+    TSNode first = rust_cfg_token(ts_node_child(args, 0), true);
+    if (ts_node_is_null(first)) {
+        return false;
+    }
+    if (rust_cfg_item_is_test(a, first, source)) {
+        return true;
+    }
+    if (strcmp(cbm_node_text(a, first, source), "all") != 0) {
+        return false;
+    }
+    TSNode all = rust_cfg_token(first, true);
+    uint32_t nc = ts_node_is_null(all) ? 0 : ts_node_child_count(all);
+    for (uint32_t i = 0; i < nc; i++) {
+        TSNode c = ts_node_child(all, i);
+        TSNode prev = rust_cfg_token(c, false);
+        if (!ts_node_is_null(prev) &&
+            (strcmp(ts_node_type(prev), "(") == 0 || strcmp(ts_node_type(prev), ",") == 0) &&
+            rust_cfg_item_is_test(a, c, source)) {
+            return true;
         }
     }
-    flat[n] = '\0';
-    return strcmp(flat, "#[cfg(test)]") == 0 ||
-           (strncmp(flat, "#[cfg(all(", strlen("#[cfg(all(")) == 0 &&
-            (strncmp(flat, "#[cfg(all(test,", strlen("#[cfg(all(test,")) == 0 ||
-             strstr(flat, ",test))]")));
+    return false;
 }
 
 /* Whether `node` or an enclosing item carries cfg(test). */
@@ -5194,7 +5227,7 @@ static bool rust_in_cfg_test(CBMArena *a, TSNode node, const char *source) {
              s = ts_node_prev_named_sibling(s)) {
             const char *kind = ts_node_type(s);
             if (strcmp(kind, "attribute_item") == 0) {
-                if (rust_attr_is_cfg_test(cbm_node_text(a, s, source))) {
+                if (rust_attr_is_cfg_test(a, s, source)) {
                     return true;
                 }
             } else if (strcmp(kind, "line_comment") != 0 && strcmp(kind, "block_comment") != 0) {

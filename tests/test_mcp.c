@@ -15401,6 +15401,14 @@ TEST(tool_trace_path_inbound_is_unknown_for_a_call_in_an_unsited_macro_body) {
                             "fn run() { with_arg!(1); with_arg!(2); arms!(b); outer!(); "
                             "direct!(); }\n"),
               0);
+    /* No function in the file: the module is the caller. */
+    ASSERT_EQ(th_write_file(TH_PATH(tmp, "consts.rs"),
+                            "const fn at_module() -> u8 { 0 }\nfn inline() {}\n"
+                            "macro_rules! k { ($x:expr) => { at_module() }; }\n"
+                            "macro_rules! attr { ($x:expr) => { #[inline(always)] const _: u8 = 0; "
+                            "}; }\n"
+                            "const C: u8 = k!(1);\n"),
+              0);
     cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
     ASSERT_NOT_NULL(srv);
     char args[1024];
@@ -15417,7 +15425,8 @@ TEST(tool_trace_path_inbound_is_unknown_for_a_call_in_an_unsited_macro_body) {
         const char *relation;
     } want[] = {{"helper", "0", "unknown"}, {"far", "0", "unknown"},  {"armed", "0", "unknown"},
                 {"inner_only", "0", "unknown"}, {"sited", "1", "eq"}, {"quoted", "0", "eq"},
-                {"dormant", "0", "eq"},         {"lonely", "0", "eq"},
+                {"dormant", "0", "unknown"},    {"lonely", "0", "eq"},
+                {"at_module", "0", "unknown"},  {"inline", "0", "eq"},
                 {"defined", "0", "eq"},         {"meta", "0", "eq"},
                 {"push", "0", "eq"},            {"new", "0", "eq"},
                 {"kept", "0", "unknown"},       {"ranged", "0", "unknown"},

@@ -1553,6 +1553,76 @@ static int carriers_of(const char *source, const char *leaf) {
     return carriers;
 }
 
+/* Unresolved records a macro_rules! body leaves for `leaf`. */
+static int macro_records_of(const char *source, const char *leaf) {
+    CBMFileResult *result = extract_rust(source);
+    if (!result)
+        return -1;
+    int records = 0;
+    for (int i = 0; i < result->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &result->resolved_calls.items[i];
+        records += rc->reason && strcmp(rc->reason, "rust_macro_transcriber") == 0 &&
+                   rc->caller_qn && strcmp(rc->callee_qn, leaf) == 0;
+    }
+    cbm_free_result(result);
+    return records;
+}
+
+#define MACRO_BODY(body) "macro_rules! m { ($x:expr) => {{ " body " }}; }\n"
+
+/* The definition records, so no invocation position or path can hide a call. */
+TEST(rustlsp_macro_rules_definition_records_for_any_invocation) {
+    const char *uses[] = {"const C: u8 = m!(1);\n",
+                          "static S: u8 = m!(1);\n",
+                          "m!(1);\n",
+                          "struct T;\nimpl T { m!(1); }\n",
+                          "fn run() { crate::m!(1); }\n",
+                          "fn run() { m!(1); m!(2); }\n",
+                          ""};
+    for (size_t i = 0; i < sizeof(uses) / sizeof(uses[0]); i++) {
+        char src[256];
+        (void)snprintf(src, sizeof(src), MACRO_BODY("called()") "%s", uses[i]);
+        ASSERT_EQ(macro_records_of(src, "called"), 1);
+    }
+    ASSERT_EQ(macro_records_of("#[macro_use]\nmod a { macro_rules! m { () => {{ called() }}; } }\n"
+                               "fn run() { m!(); }\n",
+                               "called"),
+              1);
+    PASS();
+}
+
+TEST(rustlsp_macro_rules_body_is_read_as_tokens) {
+    ASSERT_EQ(macro_records_of(MACRO_BODY("let _ = r#\"a \" quoted() \"#; after()"), "quoted"), 0);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("let _ = r#\"a \" b\"#; after()"), "after"), 1);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("/* a /* b */ quoted() */"), "quoted"), 0);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("spaced /* c */ ()"), "spaced"), 1);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("fish::<Vec<Vec<u8>>>()"), "fish"), 1);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("none::<>()"), "none"), 1);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("$( repeated($x); )*"), "repeated"), 1);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("#[inline(always)] #![allow(unused)] fn f() {}"),
+                               "inline"),
+              0);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("#[allow(unused)] fn f() {}"), "allow"), 0);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("[indexed()]"), "indexed"), 1);
+    ASSERT_EQ(macro_records_of(MACRO_BODY("v.method(); v.turbo::<u8>(); Type::assoc(); "
+                                          "Vec::<u8>::new(); fn defined() {} $x()"),
+                               "method"),
+              0);
+    const char *none[] = {"turbo", "assoc", "new", "defined", "x"};
+    for (size_t i = 0; i < sizeof(none) / sizeof(none[0]); i++) {
+        ASSERT_EQ(macro_records_of(MACRO_BODY("v.turbo::<u8>(); Type::assoc(); Vec::<u8>::new(); "
+                                              "fn defined() {} $x()"),
+                                   none[i]),
+                  0);
+    }
+    ASSERT_EQ(macro_records_of(MACRO_BODY(""), "m"), 0);
+    /* A macro that may be sited leaves no record. */
+    ASSERT_EQ(macro_records_of("macro_rules! m { () => {{ called() }}; }\nfn run() { m!(); }\n",
+                               "called"),
+              0);
+    PASS();
+}
+
 /* Picking an arm needs a real matcher, so several arms or definitions give no edge. */
 TEST(rustlsp_macro_rules_ambiguous_definition_has_no_carrier) {
     ASSERT_EQ(carriers_of("macro_rules! m { (get $x:expr) => {{ wrong_fn() }}; "
@@ -7989,6 +8059,8 @@ void suite_rust_lsp(void) {
     RUN_TEST(rustlsp_direct_macro_rules_call_uses_invocation_site);
     RUN_TEST(rustlsp_macro_rules_ambiguous_definition_has_no_carrier);
     RUN_TEST(rustlsp_macro_rules_guessed_expansion_has_no_carrier);
+    RUN_TEST(rustlsp_macro_rules_definition_records_for_any_invocation);
+    RUN_TEST(rustlsp_macro_rules_body_is_read_as_tokens);
     RUN_TEST(rustlsp_ordinary_same_leaf_calls_join_by_exact_site);
     RUN_TEST(rustlsp_crossfile_free_function);
 
