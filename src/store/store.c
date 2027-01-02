@@ -5115,6 +5115,12 @@ static int coverage_index_unresolved_candidates(cbm_store_t *s, const char *proj
         "FROM r, json_each(r.detail, '$[0].leaves') h "
         "WHERE r.complete AND r.cut AND h.type = 'text' AND length(h.value) > 0 "
         "UNION ALL "
+        "SELECT r.project, '@cbm_macro_leaf:' || json_extract(r.detail, "
+        "'$[0].leaves[' || json_extract(j.value, '$[1]') || ']'), r.rel_path "
+        "FROM r, json_each(r.detail) j WHERE r.compact AND j.type = 'array' AND "
+        "json_extract(r.detail, '$[0].reasons[' || json_extract(j.value, '$[5]') || ']') = "
+        "'rust_macro_transcriber' "
+        "UNION ALL "
         "SELECT r.project, refs.value, r.rel_path "
         "FROM r, json_each(r.detail) j, "
         "json_each(CASE WHEN j.type != 'object' THEN '[\"\"]' "
@@ -5630,6 +5636,18 @@ int cbm_store_coverage_has_unresolved_candidate(cbm_store_t *s, const char *proj
         return CBM_STORE_ERR;
     }
     return unresolved_key_exists(s, project, "", candidate, out);
+}
+
+int cbm_store_unresolved_macro_leaf(cbm_store_t *s, const char *project, const char *leaf,
+                                    bool *out) {
+    if (!out) {
+        return CBM_STORE_ERR;
+    }
+    *out = false;
+    if (!s || !s->db || !project || !leaf) {
+        return CBM_STORE_ERR;
+    }
+    return unresolved_key_exists(s, project, "@cbm_macro_leaf:", leaf, out);
 }
 
 int cbm_store_unresolved_leaf_incomplete(cbm_store_t *s, const char *project, const char *leaf,

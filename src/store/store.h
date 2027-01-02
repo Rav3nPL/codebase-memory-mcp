@@ -929,6 +929,8 @@ int cbm_store_unresolved_leaf_incomplete(cbm_store_t *s, const char *project, co
 void cbm_store_unresolved_calls_free(cbm_unresolved_call_t *rows, int count);
 /* Indexed candidate existence; truncated/malformed evidence also returns true
  * because omitted candidates cannot prove an exact inbound total. */
+int cbm_store_unresolved_macro_leaf(cbm_store_t *s, const char *project, const char *leaf,
+                                    bool *out);
 int cbm_store_coverage_has_unresolved_candidate(cbm_store_t *s, const char *project,
                                                 const char *candidate, bool *out);
 

@@ -13583,6 +13583,11 @@ static void trace_coverage_query_candidate(const char *key, void *value, void *u
                         query->match->store, query->match->project, target->name,
                         &query->match->unresolved_in) == CBM_STORE_OK;
     }
+    if (query->ok && !query->match->unresolved_in && target->name && target->name[0]) {
+        query->ok = cbm_store_unresolved_macro_leaf(query->match->store, query->match->project,
+                                                    target->name,
+                                                    &query->match->unresolved_in) == CBM_STORE_OK;
+    }
 }
 
 static bool trace_coverage_query_evidence(trace_coverage_match_t *match,

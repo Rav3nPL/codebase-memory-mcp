@@ -15364,6 +15364,90 @@ TEST(tool_trace_path_inbound_stays_exact_beside_an_oversized_unresolved_file) {
     PASS();
 }
 
+/* An unsited macro_rules! expansion makes no edge, so its callees' callers are unknown. */
+TEST(tool_trace_path_inbound_is_unknown_for_a_call_in_an_unsited_macro_body) {
+    char tmp[256] = "/tmp/cbm-mcp-macro-XXXXXX";
+    char cache[256] = "/tmp/cbm-mcp-macro-cache-XXXXXX";
+    ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
+    ASSERT_NOT_NULL(cbm_mkdtemp(cache));
+    const char *saved = getenv("CBM_CACHE_DIR");
+    char *saved_copy = saved ? strdup(saved) : NULL;
+    cbm_setenv("CBM_CACHE_DIR", cache, 1);
+    ASSERT_EQ(th_write_file(TH_PATH(tmp, "other.rs"), "pub fn far() {}\n"), 0);
+    ASSERT_EQ(th_write_file(TH_PATH(tmp, "lib.rs"),
+                            "mod other;\nuse other::far;\n"
+                            "fn helper() {}\nfn armed() {}\nfn inner_only() {}\n"
+                            "fn sited() {}\nfn quoted() {}\nfn dormant() {}\nfn lonely() {}\n"
+                            "fn defined() {}\nfn meta() {}\n"
+                            "macro_rules! with_arg { ($x:expr) => {{ let _ = $x; helper(); "
+                            "far(); let _ = \"quoted()\"; /* quoted() */ }} }\n"
+                            "macro_rules! arms { (a) => {{ armed() }}; (b) => {{ }}; (c) => {{ fn defined() {} }}; "
+                            "($meta:ident) => {{ $meta() }}; }\n"
+                            "macro_rules! inner { () => {{ inner_only::<>() }}; }\n"
+                            "macro_rules! outer { () => {{ inner!() }}; }\n"
+                            "macro_rules! direct { () => {{ sited() }}; }\n"
+                            "macro_rules! unused { ($x:expr) => {{ dormant() }}; }\n"
+                            "fn run() { with_arg!(1); with_arg!(2); arms!(b); outer!(); "
+                            "direct!(); }\n"),
+              0);
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    char args[1024];
+    snprintf(args, sizeof(args), "{\"repo_path\":\"%s\",\"mode\":\"full\"}", tmp);
+    char *out = cbm_mcp_handle_tool(srv, "index_repository", args);
+    ASSERT_NOT_NULL(out);
+    ASSERT(response_contains_json_fragment(out, "\"status\":\"indexed\""));
+    free(out);
+    char *project = cbm_project_name_from_path(tmp);
+    ASSERT_NOT_NULL(project);
+    static const struct {
+        const char *name;
+        const char *total;
+        const char *relation;
+    } want[] = {{"helper", "0", "unknown"}, {"far", "0", "unknown"},  {"armed", "0", "unknown"},
+                {"inner_only", "0", "unknown"}, {"sited", "1", "eq"}, {"quoted", "0", "eq"},
+                {"dormant", "0", "eq"},         {"lonely", "0", "eq"},
+                {"defined", "0", "eq"},         {"meta", "0", "eq"}};
+    int mismatches = 0;
+    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+        snprintf(args, sizeof(args),
+                 "{\"project\":\"%s\",\"function_name\":\"%s\","
+                 "\"direction\":\"inbound\",\"format\":\"json\"}",
+                 project, want[i].name);
+        out = cbm_mcp_handle_tool(srv, "trace_path", args);
+        ASSERT_NOT_NULL(out);
+        char total[64];
+        char relation[64];
+        snprintf(total, sizeof(total), "\"callers_total\":%s", want[i].total);
+        snprintf(relation, sizeof(relation), "\"callers_total_relation\":\"%s\"",
+                 want[i].relation);
+        bool as_wanted = response_contains_json_fragment(out, total) &&
+                         response_contains_json_fragment(out, relation);
+        if (!as_wanted) {
+            printf("\n  %s: want %s %s, have %.400s\n", want[i].name, total, relation, out);
+            mismatches++;
+        }
+        free(out);
+    }
+    ASSERT_EQ(mismatches, 0);
+    snprintf(args, sizeof(args),
+             "{\"project\":\"%s\",\"function_name\":\"run\","
+             "\"direction\":\"outbound\",\"format\":\"json\"}",
+             project);
+    out = cbm_mcp_handle_tool(srv, "trace_path", args);
+    ASSERT_NOT_NULL(out);
+    ASSERT(response_contains_json_fragment(out, "\"callees_total_relation\":\"unknown\""));
+    free(out);
+    cbm_mcp_server_free(srv);
+    cleanup_project_db(cache, project);
+    restore_cache_dir(saved_copy);
+    free(saved_copy);
+    free(project);
+    th_rmtree(tmp);
+    th_rmtree(cache);
+    PASS();
+}
+
 /* A C++ site has no candidate: the engine records the callee's name only. When
  * its row drops it, that name still makes the callers of every function of the
  * name inexact, and leaves other functions exact. */
@@ -36919,6 +37003,7 @@ SUITE(mcp) {
     RUN_TEST(tool_index_unresolved_nested_functions_are_indexed);
     RUN_TEST(tool_trace_path_inbound_stays_exact_beside_an_oversized_unresolved_file);
     RUN_TEST(tool_trace_path_inbound_is_unknown_for_a_dropped_site_without_candidate);
+    RUN_TEST(tool_trace_path_inbound_is_unknown_for_a_call_in_an_unsited_macro_body);
     RUN_TEST(tool_trace_path_evidence_columns_match_header_issue1542);
     RUN_TEST(tool_trace_path_unreadable_confidence_reports_not_recorded);
     RUN_TEST(tool_trace_path_edge_details_use_canonical_predecessor);
