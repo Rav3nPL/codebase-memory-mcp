@@ -635,6 +635,8 @@ static void resolve_decorator(cbm_pipeline_ctx_t *ctx, const cbm_gbuf_node_t *no
     if (func_name[0] == '\0') {
         return;
     }
+    /* Rust's built-in #[derive] never names a project symbol. */
+    bool builtin = lang == CBM_LANG_RUST && strcmp(func_name, "derive") == 0;
     cbm_resolution_t res = cbm_registry_resolve_lang(ctx->registry, func_name, module_qn, imp_keys,
                                                      imp_vals, imp_count, lang);
     if ((!res.qualified_name || res.qualified_name[0] == '\0') && !strchr(func_name, '.')) {
@@ -649,7 +651,7 @@ static void resolve_decorator(cbm_pipeline_ctx_t *ctx, const cbm_gbuf_node_t *no
         }
     }
     const cbm_gbuf_node_t *dec = NULL;
-    if (res.qualified_name && res.qualified_name[0] != '\0') {
+    if (!builtin && res.qualified_name && res.qualified_name[0] != '\0') {
         dec = cbm_gbuf_find_by_qn(ctx->gbuf, res.qualified_name);
     }
     /* A qualified Rust proc-macro path can collide with the decorated

@@ -3136,7 +3136,7 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      when the name's only arm has an empty pattern (rust_lsp.c). An index built
  *      without this misses those edges, so it rebuilds once on upgrade.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 111 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 112 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;

@@ -5310,8 +5310,10 @@ static void resolve_def_decorators(resolve_ctx_t *rc, resolve_worker_state_t *ws
                 res = cbm_registry_resolve_lang(rc->registry, with_suffix, mq, ik, iv, ic, lang);
             }
         }
+        /* Rust's built-in #[derive] never names a project symbol. */
+        bool builtin = lang == CBM_LANG_RUST && strcmp(fn, "derive") == 0;
         const cbm_gbuf_node_t *dn = NULL;
-        if (res.qualified_name && res.qualified_name[0] != '\0') {
+        if (!builtin && res.qualified_name && res.qualified_name[0] != '\0') {
             dn = cbm_gbuf_find_by_qn(rc->main_gbuf, res.qualified_name);
         }
         /* Qualified Rust proc-macro paths must not degrade to the decorated

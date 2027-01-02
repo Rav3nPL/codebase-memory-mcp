@@ -2547,6 +2547,80 @@ TEST(pipeline_def_props_valid_json_when_oversized) {
     PASS();
 }
 
+/* Source nodes with a `type` edge into a function named `name` in `file`; -1 on a failed read. */
+static int edges_into(cbm_store_t *s, const char *project, const char *type, const char *name,
+                      const char *file) {
+    cbm_edge_t *edges = NULL;
+    int count = 0;
+    if (cbm_store_find_edges_by_type(s, project, type, &edges, &count) != CBM_STORE_OK) {
+        return -1;
+    }
+    int into = 0;
+    for (int i = 0; i < count; i++) {
+        cbm_node_t n = {0};
+        if (cbm_store_find_node_by_id(s, edges[i].target_id, &n) != CBM_STORE_OK) {
+            continue;
+        }
+        into += strcmp(n.label, "Function") == 0 && strcmp(n.name, name) == 0 &&
+                strstr(n.file_path, file) != NULL;
+        cbm_node_free_fields(&n);
+    }
+    cbm_store_free_edges(edges, count);
+    return into;
+}
+
+/* Built-in `#[derive]` is never a project function; checked on both resolve paths. */
+TEST(pipeline_rust_derive_attribute_ignores_project_fn) {
+    const char *old_workers = getenv("CBM_WORKERS");
+    char *saved = old_workers ? strdup(old_workers) : NULL;
+    cbm_setenv("CBM_WORKERS", "4", 1);
+    static const int fillers[] = {0, 51};
+    for (int run = 0; run < 2; run++) {
+        if (setup_test_repo() != 0) {
+            FAIL("failed to create temp dir");
+        }
+        ASSERT_EQ(th_write_file(TH_PATH(g_tmpdir, "lib.rs"),
+                                "pub fn derive() {}\npub fn custom() {}\n"
+                                "#[derive(Debug)]\npub struct S;\n"
+                                "#[derive(Clone)]\npub enum E { A }\n"
+                                "#[derive(Debug)]\npub fn f() {}\n"
+                                "#[custom]\npub fn g() {}\n"),
+                  0);
+        ASSERT_EQ(th_write_file(TH_PATH(g_tmpdir, "deco.py"),
+                                "def derive(f):\n    return f\n\n@derive\ndef h():\n    pass\n"),
+                  0);
+        for (int i = 0; i < fillers[run]; i++) {
+            char name[32];
+            char body[64];
+            snprintf(name, sizeof(name), "filler%d.rs", i);
+            snprintf(body, sizeof(body), "pub fn filler%d() {}\n", i);
+            ASSERT_EQ(th_write_file(TH_PATH(g_tmpdir, name), body), 0);
+        }
+        char db_path[512];
+        snprintf(db_path, sizeof(db_path), "%s/test_derive.db", g_tmpdir);
+        cbm_pipeline_t *p = cbm_pipeline_new(g_tmpdir, db_path, CBM_MODE_FULL);
+        ASSERT_NOT_NULL(p);
+        ASSERT_EQ(cbm_pipeline_run(p), 0);
+        cbm_store_t *s = cbm_store_open_path(db_path);
+        ASSERT_NOT_NULL(s);
+        const char *project = cbm_pipeline_project_name(p);
+        ASSERT_EQ(edges_into(s, project, "DECORATES", "derive", "lib.rs"), 0);
+        ASSERT_EQ(edges_into(s, project, "USAGE", "derive", "lib.rs"), 0);
+        ASSERT_EQ(edges_into(s, project, "DECORATES", "custom", "lib.rs"), 1);
+        ASSERT_EQ(edges_into(s, project, "DECORATES", "derive", "deco.py"), 1);
+        cbm_store_close(s);
+        cbm_pipeline_free(p);
+        teardown_test_repo();
+    }
+    if (saved) {
+        cbm_setenv("CBM_WORKERS", saved, 1);
+        free(saved);
+    } else {
+        cbm_unsetenv("CBM_WORKERS");
+    }
+    PASS();
+}
+
 /* Edge properties must be VALID JSON. Decorator source text (quotes, raw
  * newlines: @register.tag("block"), multi-line @override_settings) was
  * interpolated raw into the DECORATES properties — django produced 3826
@@ -65066,6 +65140,7 @@ SUITE(pipeline) {
     RUN_TEST(pipeline_definitions_properties);
     RUN_TEST(pipeline_def_props_valid_json_when_oversized);
     RUN_TEST(pipeline_edge_props_valid_json);
+    RUN_TEST(pipeline_rust_derive_attribute_ignores_project_fn);
     /* Complexity propagation pass (Tier B) */
     RUN_TEST(pipeline_complexity_transitive_loop_depth);
     RUN_TEST(pipeline_complexity_mutual_recursion_scc);
