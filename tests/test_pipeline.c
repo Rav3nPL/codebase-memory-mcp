@@ -23061,6 +23061,63 @@ TEST(pipeline_rust_call_of_macro_named_fn_parallel) {
     return rust_macro_name_call_case(52);
 }
 
+/* A guess by name must not reach a private method from outside its module. */
+static int rust_private_method_case(int pad_files) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_rust_private_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+    write_temp_file(tmp, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
+    write_temp_file(tmp, "src/lib.rs", "pub mod stream;\npub mod other;\n");
+    write_temp_file(tmp, "src/stream.rs",
+                    "pub mod child;\n"
+                    "pub struct Reader;\n"
+                    "impl Reader {\n"
+                    "    fn take(&self, n: u32) {}\n"
+                    "    fn key(&self) {}\n"
+                    "    pub fn open_all(&self) {}\n"
+                    "}\n"
+                    "pub trait Show { fn show_it(&self) {} }\n"
+                    "impl Show for Reader { fn show_all(&self) {} }\n"
+                    "fn same_mod(o: Unknown) { o.chain.key(); }\n");
+    write_temp_file(tmp, "src/stream/child.rs", "fn child_run(o: Unknown) { o.chain.key(); }\n");
+    write_temp_file(tmp, "src/other.rs",
+                    "fn foreign_take(x: Unknown, n: u32) { x.take(n); }\n"
+                    "fn foreign_std(mut v: Vec<u32>) { std::mem::take(&mut v); }\n"
+                    "fn foreign_key(o: Unknown) { o.chain.key(); }\n"
+                    "fn foreign_open(x: Unknown) { x.open_all(); }\n"
+                    "fn foreign_show(x: Unknown) { x.show_it(); }\n"
+                    "fn foreign_impl(x: Unknown) { x.show_all(); }\n");
+    cbm_pipeline_t *p = NULL;
+    cbm_store_t *s = rust_fixture_run(tmp, pad_files, "private_method.db", &p);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+    const char *def = "src/stream.rs";
+
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_take", "take", def), 0);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_std", "take", def), 0);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_key", "key", def), 0);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "same_mod", "key", def), 1);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "child_run", "key", def), 1);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_open", "open_all", def), 1);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_show", "show_it", def), 1);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_impl", "show_all", def), 1);
+
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    th_rmtree(tmp);
+    PASS();
+}
+
+TEST(pipeline_rust_private_method_not_guessed_from_outside) {
+    return rust_private_method_case(0);
+}
+
+TEST(pipeline_rust_private_method_not_guessed_from_outside_parallel) {
+    return rust_private_method_case(52);
+}
+
 TEST(pipeline_rust_grouped_import_resolves_assoc_call_issue2922) {
     enum { MANY_BYTES = 64 * 1024 };
     char tmp[256];
@@ -35070,11 +35127,11 @@ TEST(testdetect_is_test_file) {
 
 TEST(testdetect_non_python_test_prefix_not_test) {
     /* Below a source folder only Python uses the bare test_ filename prefix for
-     * tests; elsewhere (the kernel's lib/test_bitmap.c) every language does. Both cbm_is_test_path() and cbm_is_test_file() agree on all
-     * explicit-extension path rules below; cbm_is_test_file() additionally
-     * preserves language-aware rules when a resolved CBMLanguage is known
-     * (MATLAB test_*.m without misclassifying Objective-C .m, and extensionless
-     * shebang Python scripts). */
+     * tests; elsewhere (the kernel's lib/test_bitmap.c) every language does. Both
+     * cbm_is_test_path() and cbm_is_test_file() agree on all explicit-extension path rules below;
+     * cbm_is_test_file() additionally preserves language-aware rules when a resolved CBMLanguage is
+     * known (MATLAB test_*.m without misclassifying Objective-C .m, and extensionless shebang
+     * Python scripts). */
     static const struct {
         const char *path;
         CBMLanguage lang;
@@ -45902,9 +45959,9 @@ static void cs_probe_cross_file_base(cbm_store_t *s, const char *proj, bool *out
 TEST(pipeline_csharp_member_of_cross_file_base_issue2876) {
     bool seq[2] = {false, false};
     bool par[2] = {false, false};
-    ASSERT_EQ(cs_index_on_route(cs_base_files, cs_base_contents, 4, false, cs_probe_cross_file_base,
-                                seq),
-              0);
+    ASSERT_EQ(
+        cs_index_on_route(cs_base_files, cs_base_contents, 4, false, cs_probe_cross_file_base, seq),
+        0);
     ASSERT_EQ(
         cs_index_on_route(cs_base_files, cs_base_contents, 4, true, cs_probe_cross_file_base, par),
         0);
@@ -48145,8 +48202,9 @@ TEST(pipeline_git_branch_of_the_same_slug_takes_its_name) {
         route = cbm_pipeline_incremental_test_last_route();
         cbm_store_t *s = cbm_store_open_path(db_path);
         cbm_node_t *nodes = NULL;
-        if (s && cbm_store_find_nodes_by_label(s, cbm_pipeline_project_name(p), "Branch", &nodes,
-                                               &count[i]) == CBM_STORE_OK &&
+        if (s &&
+            cbm_store_find_nodes_by_label(s, cbm_pipeline_project_name(p), "Branch", &nodes,
+                                          &count[i]) == CBM_STORE_OK &&
             count[i] == 1) {
             snprintf(name[i], sizeof(name[i]), "%s", nodes[0].name);
         }
@@ -63156,7 +63214,7 @@ static uint64_t php_static_namesakes_work(int n, int *refused) {
     cbm_registry_t *registry = cbm_registry_new();
     cbm_gbuf_t *gbuf = cbm_gbuf_new("p", "/tmp/p");
     CBMResolvedCall *rows = calloc((size_t)n, sizeof(*rows));
-    char(*names)[2][64] = calloc((size_t)n, sizeof(*names));
+    char (*names)[2][64] = calloc((size_t)n, sizeof(*names));
     *refused = 0;
     if (!registry || !gbuf || !rows || !names) {
         cbm_registry_free(registry);
@@ -63227,7 +63285,7 @@ static uint64_t imported_constant_work(int n, int *right) {
     cbm_gbuf_t *gbuf = cbm_gbuf_new("p", "/tmp/p");
     CBMCall *calls = calloc((size_t)n, sizeof(*calls));
     CBMCallUrlRef *refs = calloc((size_t)n, sizeof(*refs));
-    char(*urls)[32] = calloc((size_t)n, sizeof(*urls));
+    char (*urls)[32] = calloc((size_t)n, sizeof(*urls));
     size_t size = (size_t)n * 40 + 64;
     char *props = malloc(size);
     *right = 0;
@@ -65467,6 +65525,8 @@ SUITE(pipeline_d) {
     RUN_TEST(pipeline_rust_call_never_binds_another_language);
     RUN_TEST(pipeline_rust_call_never_binds_another_language_parallel);
     RUN_TEST(pipeline_rust_turbofish_call_extraction);
+    RUN_TEST(pipeline_rust_private_method_not_guessed_from_outside);
+    RUN_TEST(pipeline_rust_private_method_not_guessed_from_outside_parallel);
     RUN_TEST(pipeline_rust_call_of_macro_named_fn);
     RUN_TEST(pipeline_rust_call_of_macro_named_fn_parallel);
     RUN_TEST(pipeline_rust_grouped_import_resolves_assoc_call_issue2922);

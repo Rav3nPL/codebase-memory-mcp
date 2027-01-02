@@ -3140,8 +3140,10 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      test (extract_defs.c); #[derive] binds no project function (pass_semantic.c,
  *      pass_parallel.c). An index built without this holds the old answers for its
  *      unchanged files, so it rebuilds once on upgrade.
+ *  111: Rust: is_exported follows `pub`, a name-only guess binds no private method from
+ *      outside its module, and a call of a fn named like a macro is extracted.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 110 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 111 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;

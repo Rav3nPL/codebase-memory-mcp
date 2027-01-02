@@ -2002,6 +2002,35 @@ static bool build_config_language(CBMLanguage lang) {
     return cbm_language_is_build_config(lang); /* the language registry's list */
 }
 
+bool cbm_suppress_private_rust_method(CBMLanguage caller_lang, const char *caller_qn,
+                                      const char *target_label, const char *target_qn,
+                                      const char *target_properties, const char *strategy) {
+    if (caller_lang != CBM_LANG_RUST || !caller_qn || !target_label || !target_qn ||
+        !target_properties || !strategy || !weak_short_name_strategy(strategy) ||
+        strcmp(target_label, "Method") != 0 ||
+        !strstr(target_properties, "\"is_exported\":false")) {
+        return false;
+    }
+    /* `<module>.<Type>.<method>`: private items are visible in <module> and below. */
+    size_t len = strlen(target_qn);
+    for (int dots = 0; len > 0 && dots < 2;) {
+        dots += target_qn[--len] == '.';
+    }
+    /* lib.rs, main.rs and mod.rs are the module of their directory. */
+    size_t dot = len;
+    while (dot > 0 && target_qn[dot - 1] != '.') {
+        dot--;
+    }
+    const char *last = target_qn + dot;
+    size_t last_len = len - dot;
+    if (dot > 0 && ((last_len == 3 && (!memcmp(last, "lib", 3) || !memcmp(last, "mod", 3))) ||
+                    (last_len == 4 && !memcmp(last, "main", 4)))) {
+        len = dot - 1;
+    }
+    return strncmp(caller_qn, target_qn, len) != 0 ||
+           (caller_qn[len] != '.' && caller_qn[len] != '\0');
+}
+
 bool cbm_suppress_cross_language_suffix_match(CBMLanguage caller_lang, const char *target_file_path,
                                               const char *strategy) {
     /* Two same-named symbols in different languages: suffix_match picks one

@@ -14519,12 +14519,9 @@ static bool kept_url_constant(const void *ud, const char *name, char *out, size_
  * path. */
 TEST(extract_url_constant_with_query_ends_the_path_issue1147) {
     static const char *const cases[][2] = {
-        {"{@SEARCH}", "/api/search"},
-        {"{@SEARCH}{}", "/api/search"},
-        {"{@SEARCH}term/x", "/api/search"},
-        {"{@CB}x", "https://h.example.com/cb"},
-        {"{@BASE}/users", "/api/users"},
-        {"{@BASE}{@SEARCH}x", "/api/api/search"},
+        {"{@SEARCH}", "/api/search"},       {"{@SEARCH}{}", "/api/search"},
+        {"{@SEARCH}term/x", "/api/search"}, {"{@CB}x", "https://h.example.com/cb"},
+        {"{@BASE}/users", "/api/users"},    {"{@BASE}{@SEARCH}x", "/api/api/search"},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         char out[128] = {0};
@@ -19459,6 +19456,35 @@ TEST(walk_defs_no_truncation_over_4096_issue668) {
 /* ═══════════════════════════════════════════════════════════════════
  * Suite
  * ═══════════════════════════════════════════════════════════════════ */
+
+TEST(extract_rust_is_exported_follows_visibility) {
+    CBMFileResult *r = extract("pub fn x_free() {}\n"
+                               "fn n_free() {}\n"
+                               "pub struct x_S;\n"
+                               "struct n_S;\n"
+                               "impl x_S { pub fn x_pub(&self) {} pub(crate) fn x_crate(&self) {} "
+                               "fn n_inherent(&self) {} }\n"
+                               "trait x_Tr { fn x_decl(&self); fn x_default(&self) {} }\n"
+                               "impl x_Tr for x_S { fn x_decl(&self) {} }\n",
+                               CBM_LANG_RUST, "t", "src/a.rs");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    int seen = 0;
+    int wrong = 0;
+    for (int i = 0; i < r->defs.count; i++) {
+        const CBMDefinition *def = &r->defs.items[i];
+        if (!def->name || (strncmp(def->name, "x_", 2) != 0 && strncmp(def->name, "n_", 2) != 0) ||
+            strcmp(def->name, "x_Tr") == 0) {
+            continue;
+        }
+        seen++;
+        wrong += def->is_exported != (def->name[0] == 'x');
+    }
+    ASSERT_GTE(seen, 9);
+    ASSERT_EQ(wrong, 0);
+    cbm_free_result(r);
+    PASS();
+}
 
 TEST(extract_rust_cfg_test_scope_marks_is_test) {
     CBMFileResult *r = extract("struct S;\n"
@@ -27246,6 +27272,7 @@ SUITE(extraction) {
     RUN_TEST(walk_defs_no_truncation_over_4096_issue668);
     RUN_TEST(extract_rust_test_attr_marks_is_test_issue855);
     RUN_TEST(extract_rust_cfg_test_scope_marks_is_test);
+    RUN_TEST(extract_rust_is_exported_follows_visibility);
     RUN_TEST(extract_c_test_dir_marks_is_test_issue1294);
     RUN_TEST(extract_python_method_test_dir_marks_is_test_issue1294);
     RUN_TEST(docstring_utf8_truncation_boundary_issue1017);

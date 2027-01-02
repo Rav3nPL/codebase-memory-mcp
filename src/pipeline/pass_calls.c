@@ -2125,6 +2125,12 @@ static int resolve_single_call(cbm_pipeline_ctx_t *ctx, CBMCall *call, const CBM
                                           target_node->qualified_name, res.strategy)) {
         return 0;
     }
+    /* MUST match pass_parallel.c exactly. */
+    if (cbm_suppress_private_rust_method(lang, source_node->qualified_name, target_node->label,
+                                         target_node->qualified_name, target_node->properties_json,
+                                         res.strategy)) {
+        return 0;
+    }
     /* #725: suffix_match is language-agnostic and will attach a Python
      * Store.commit() call to a JS function named commit (or a Bash main
      * to a Python main). Drop that weak cross-language edge. */

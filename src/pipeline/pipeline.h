@@ -691,6 +691,12 @@ bool cbm_suppress_weak_import_bound_call(bool enabled, bool import_binding_contr
  * and is left alone; same_module / import_map / lsp_* are kept. JS/TS/TSX
  * are one family so a .ts helper calling a .tsx function is not dropped.
  * Pure; unit-tested in test_registry.c. */
+/* True when a name-only guess landed a Rust call on a private method that the
+ * caller's module cannot see. */
+bool cbm_suppress_private_rust_method(CBMLanguage caller_lang, const char *caller_qn,
+                                      const char *target_label, const char *target_qn,
+                                      const char *target_properties, const char *strategy);
+
 bool cbm_suppress_cross_language_suffix_match(CBMLanguage caller_lang, const char *target_file_path,
                                               const char *strategy);
 

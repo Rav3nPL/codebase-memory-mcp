@@ -1434,6 +1434,46 @@ TEST(resolve_rust_leading_colons_refuses_unique_name) {
     PASS();
 }
 
+/* Private Rust methods: which callers a name-only guess may bind from. */
+TEST(suppress_private_rust_method_by_module) {
+    const char *priv = "{\"is_exported\":false}";
+    const char *qn = "p.src.stream.Reader.take";
+#define HIDDEN(caller) \
+    cbm_suppress_private_rust_method(CBM_LANG_RUST, caller, "Method", qn, priv, "suffix_match")
+    ASSERT_FALSE(HIDDEN("p.src.stream"));
+    ASSERT_FALSE(HIDDEN("p.src.stream.run"));
+    ASSERT_FALSE(HIDDEN("p.src.stream.child.run"));
+    ASSERT_TRUE(HIDDEN("p.src.streamer.run"));
+    ASSERT_TRUE(HIDDEN("p.src.other.run"));
+    ASSERT_TRUE(HIDDEN("p.src"));
+    qn = "p.src.lib.Reader.take";
+    ASSERT_FALSE(HIDDEN("p.src.other.run"));
+    ASSERT_TRUE(HIDDEN("p.tests.it.run"));
+    qn = "p.src.a.mod.Reader.take";
+    ASSERT_FALSE(HIDDEN("p.src.a.b.run"));
+    ASSERT_TRUE(HIDDEN("p.src.b.run"));
+#undef HIDDEN
+    qn = "p.src.stream.Reader.take";
+    const char *far = "p.src.other.run";
+    static const char *const guesses[] = {"unique_name", "suffix_match", "fuzzy",
+                                          "field_type_hint"};
+    for (size_t i = 0; i < sizeof(guesses) / sizeof(guesses[0]); i++) {
+        ASSERT_TRUE(
+            cbm_suppress_private_rust_method(CBM_LANG_RUST, far, "Method", qn, priv, guesses[i]));
+    }
+    ASSERT_FALSE(cbm_suppress_private_rust_method(CBM_LANG_RUST, far, "Method", qn, priv,
+                                                  "lsp_method_call"));
+    ASSERT_FALSE(cbm_suppress_private_rust_method(CBM_LANG_RUST, far, "Method", qn,
+                                                  "{\"is_exported\":true}", "suffix_match"));
+    ASSERT_FALSE(
+        cbm_suppress_private_rust_method(CBM_LANG_RUST, far, "Function", qn, priv, "suffix_match"));
+    ASSERT_FALSE(
+        cbm_suppress_private_rust_method(CBM_LANG_GO, far, "Method", qn, priv, "suffix_match"));
+    ASSERT_FALSE(
+        cbm_suppress_private_rust_method(CBM_LANG_RUST, far, "Method", qn, NULL, "suffix_match"));
+    PASS();
+}
+
 TEST(resolve_past_cap_rust_dependency_root_abstains_issue2924) {
     /* tokio: `use std::sync::atomic::AtomicUsize;` then `AtomicUsize::new(0)`
      * must not land on the project's own loom shim. */
@@ -6626,9 +6666,10 @@ TEST(js_query_in_a_loop_counts_for_its_own_object_member) {
               "  for (const id of ids) { prisma.order.findMany({where: {id}}); }\n"
               "}};\n"
               "export const b = {load(prisma) { return prisma.order.findMany(); }};\n");
-    static const char queries[] = "SELECT json_extract(properties, '$.orm_call_in_loop') FROM nodes "
-                                  "WHERE file_path = ?1 AND "
-                                  "substr(qualified_name, -length(?2)) = ?2";
+    static const char queries[] =
+        "SELECT json_extract(properties, '$.orm_call_in_loop') FROM nodes "
+        "WHERE file_path = ?1 AND "
+        "substr(qualified_name, -length(?2)) = ?2";
     bool ok = true;
     for (int par = 0; par < 2; par++) {
         snprintf(db, sizeof(db), "%s_%d.db", dir, par);
@@ -6754,6 +6795,7 @@ TEST(js_same_named_object_members_join_grows_linearly) {
 }
 
 SUITE(registry) {
+    RUN_TEST(suppress_private_rust_method_by_module);
     RUN_TEST(import_reach_ends_at_segments);
     RUN_TEST(python_symbol_scope_len_preserves_file_identity);
     RUN_TEST(registry_python_package_scope_is_explicit);

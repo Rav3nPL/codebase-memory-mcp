@@ -5012,9 +5012,29 @@ static bool c_family_file_local(const CBMExtractCtx *ctx, TSNode node) {
     return false;
 }
 
+/* `pub` items, plus trait methods and `impl Trait for X` methods, which take no `pub`. */
+static bool rust_is_exported(TSNode decl) {
+    for (uint32_t i = 0; i < ts_node_named_child_count(decl); i++) {
+        if (strcmp(ts_node_type(ts_node_named_child(decl, i)), "visibility_modifier") == 0) {
+            return true;
+        }
+    }
+    TSNode list = ts_node_parent(decl);
+    if (ts_node_is_null(list) || strcmp(ts_node_type(list), "declaration_list") != 0) {
+        return false;
+    }
+    TSNode owner = ts_node_parent(list);
+    return strcmp(ts_node_type(owner), "trait_item") == 0 ||
+           (strcmp(ts_node_type(owner), "impl_item") == 0 &&
+            !ts_node_is_null(ts_node_child_by_field_name(owner, TS_FIELD("trait"))));
+}
+
 static bool def_is_exported(const CBMExtractCtx *ctx, TSNode decl, const char *name) {
     if (ctx->language == CBM_LANG_JAVA || ctx->language == CBM_LANG_CSHARP) {
         return jvm_cs_is_exported(decl, ctx->source, ctx->language);
+    }
+    if (ctx->language == CBM_LANG_RUST) {
+        return rust_is_exported(decl);
     }
     return cbm_is_exported(name, ctx->language);
 }
@@ -13849,7 +13869,7 @@ static void extract_rust_impl(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec
         def.is_test = rust_in_cfg_test(a, child, ctx->source);
         def.start_line = ts_node_start_point(child).row + TS_LINE_OFFSET;
         def.end_line = ts_node_end_point(child).row + TS_LINE_OFFSET;
-        def.is_exported = cbm_is_exported(name, ctx->language);
+        def.is_exported = def_is_exported(ctx, child, name);
 
         TSNode params = ts_node_child_by_field_name(child, TS_FIELD("parameters"));
         if (!ts_node_is_null(params)) {

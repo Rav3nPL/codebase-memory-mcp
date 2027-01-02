@@ -4813,6 +4813,13 @@ static void resolve_file_calls(resolve_ctx_t *rc, resolve_worker_state_t *ws, CB
                                               target_node->qualified_name, res.strategy)) {
             continue;
         }
+        /* MUST match pass_calls.c exactly. */
+        if (target_node && source_node->id != target_node->id &&
+            cbm_suppress_private_rust_method(lang, source_node->qualified_name, target_node->label,
+                                             target_node->qualified_name,
+                                             target_node->properties_json, res.strategy)) {
+            continue;
+        }
         if (target_node && source_node->id != target_node->id &&
             cbm_suppress_cross_language_suffix_match(lang, target_node->file_path, res.strategy)) {
             /* #725: same guard as pass_calls.c — do not emit a suffix_match
