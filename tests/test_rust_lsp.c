@@ -1556,35 +1556,61 @@ static void count_calls(const CBMFileResult *result, const char *leaf, int *sema
     }
 }
 
-/* The invocation arguments select the arm; other arms are not code that runs. */
-TEST(rustlsp_macro_rules_expands_only_the_matching_arm) {
-    CBMFileResult *result = extract_rust(
-        "macro_rules! ctl { (start) => {{ start_it() }}; (stop) => {{ stop_it() }}; }\n"
-        "fn start_it() {}\n"
-        "fn stop_it() {}\n"
-        "fn run() { ctl!(stop); }\n");
-    ASSERT_NOT_NULL(result);
-    int start_sem, start_car, stop_sem, stop_car;
-    count_calls(result, "start_it", &start_sem, &start_car);
-    count_calls(result, "stop_it", &stop_sem, &stop_car);
+/* Expect no carrier for `leaf`: the expansion was not certain enough to site. */
+static int carriers_of(const char *source, const char *leaf) {
+    CBMFileResult *result = extract_rust(source);
+    if (!result)
+        return -1;
+    int semantic, carriers;
+    count_calls(result, leaf, &semantic, &carriers);
     cbm_free_result(result);
-    ASSERT_EQ(start_sem, 0);
-    ASSERT_EQ(start_car, 0);
-    ASSERT_EQ(stop_sem, 1);
-    ASSERT_EQ(stop_car, 1);
+    return carriers;
+}
+
+/* Picking an arm needs a real matcher, so several arms or definitions give no edge. */
+TEST(rustlsp_macro_rules_ambiguous_definition_has_no_carrier) {
+    ASSERT_EQ(carriers_of("macro_rules! m { (get $x:expr) => {{ wrong_fn() }}; "
+                          "($x:expr) => {{ right_fn() }}; }\n"
+                          "fn wrong_fn() {}\nfn right_fn() {}\n"
+                          "fn run() { let getter = 3; m!(getter); }\n",
+                          "wrong_fn"),
+              0);
+    ASSERT_EQ(carriers_of("macro_rules! m { () => {{ wrong_fn() }}; }\n"
+                          "fn wrong_fn() {}\n"
+                          "fn run() { macro_rules! m { () => {{ }}; } m!(); }\n",
+                          "wrong_fn"),
+              0);
+    ASSERT_EQ(carriers_of("macro_rules! ctl { (start) => {{ wrong_fn() }}; (stop) => {{ }}; }\n"
+                          "macro_rules! poke { () => {{ ctl!(stop) }}; }\n"
+                          "fn wrong_fn() {}\n"
+                          "fn run() { poke!(); }\n",
+                          "wrong_fn"),
+              0);
     PASS();
 }
 
-TEST(rustlsp_macro_rules_no_matching_arm_expands_nothing) {
-    CBMFileResult *result = extract_rust("macro_rules! ctl { (start) => {{ start_it() }}; }\n"
-                                         "fn start_it() {}\n"
-                                         "fn run() { ctl!(halt); }\n");
-    ASSERT_NOT_NULL(result);
-    int sem, car;
-    count_calls(result, "start_it", &sem, &car);
-    cbm_free_result(result);
-    ASSERT_EQ(sem, 0);
-    ASSERT_EQ(car, 0);
+TEST(rustlsp_macro_rules_unexpandable_single_arm_has_no_carrier) {
+    ASSERT_EQ(carriers_of("macro_rules! m { ($($x:ident),*) => {{ $( wrong_fn(); )* }}; }\n"
+                          "fn wrong_fn() {}\n"
+                          "fn run() { m!(); }\n",
+                          "wrong_fn"),
+              0);
+    ASSERT_EQ(carriers_of("macro_rules! m { ($s:literal, $f:ident) => {{ $f() }}; }\n"
+                          "fn f() {}\n"
+                          "fn helper() {}\n"
+                          "fn run() { m!(\"a\", helper); }\n",
+                          "f"),
+              0);
+    PASS();
+}
+
+/* The matcher failing on the only arm changes nothing: there is no other arm. */
+TEST(rustlsp_macro_rules_single_arm_literal_calls_survive_match_failure) {
+    ASSERT_EQ(carriers_of("macro_rules! log { ($n:literal, $s:literal) => {{ sink() }}; }\n"
+                          "fn sink() {}\n"
+                          "fn run() { log!(1, \"hi\"); }\n",
+                          "sink"),
+              1);
     PASS();
 }
 
@@ -7979,8 +8005,9 @@ void suite_rust_lsp(void) {
     RUN_TEST(rustlsp_nested_macro_scope_does_not_leak);
     RUN_TEST(rustlsp_nested_macro_rules_call_does_not_inherit_outer_site_map);
     RUN_TEST(rustlsp_direct_macro_rules_call_uses_invocation_site);
-    RUN_TEST(rustlsp_macro_rules_expands_only_the_matching_arm);
-    RUN_TEST(rustlsp_macro_rules_no_matching_arm_expands_nothing);
+    RUN_TEST(rustlsp_macro_rules_ambiguous_definition_has_no_carrier);
+    RUN_TEST(rustlsp_macro_rules_unexpandable_single_arm_has_no_carrier);
+    RUN_TEST(rustlsp_macro_rules_single_arm_literal_calls_survive_match_failure);
     RUN_TEST(rustlsp_macro_rules_substitutes_metavars);
     RUN_TEST(rustlsp_ordinary_same_leaf_calls_join_by_exact_site);
     RUN_TEST(rustlsp_crossfile_free_function);
