@@ -19463,6 +19463,11 @@ TEST(extract_rust_is_exported_follows_visibility) {
                                "pub struct x_S;\n"
                                "struct n_S;\n"
                                "impl x_S { pub fn x_pub(&self) {} pub(crate) fn x_crate(&self) {} "
+                               "pub(super) fn x_super(&self) {} "
+                               "pub(in crate) fn x_in_crate(&self) {} "
+                               "pub(self) fn n_pub_self(&self) {} "
+                               "pub(in self) fn n_pub_in_self(&self) {} "
+                               "pub ( in  self ) fn n_pub_in_self_ws(&self) {} "
                                "fn n_inherent(&self) {} }\n"
                                "trait x_Tr { fn x_decl(&self); fn x_default(&self) {} }\n"
                                "impl x_Tr for x_S { fn x_decl(&self) {} }\n",
@@ -19480,7 +19485,7 @@ TEST(extract_rust_is_exported_follows_visibility) {
         seen++;
         wrong += def->is_exported != (def->name[0] == 'x');
     }
-    ASSERT_GTE(seen, 9);
+    ASSERT_GTE(seen, 14);
     ASSERT_EQ(wrong, 0);
     cbm_free_result(r);
     PASS();

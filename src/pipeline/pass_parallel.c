@@ -1880,6 +1880,9 @@ static int register_and_link_def(cbm_pipeline_ctx_t *ctx, const CBMDefinition *d
             if (def->is_file_local) {
                 cbm_registry_set_file_local(ctx->registry, def->qualified_name);
             }
+            if (lang == CBM_LANG_RUST && !def->is_exported && strcmp(def->label, "Method") == 0) {
+                cbm_registry_set_private_rust_method(ctx->registry, def->qualified_name);
+            }
             cbm_registry_note_stem_owner(ctx->registry, def->qualified_name, ctx->project_name,
                                          def_rel, lang);
         }
@@ -4476,7 +4479,7 @@ static void resolve_file_calls(resolve_ctx_t *rc, resolve_worker_state_t *ws, CB
         if (lang != CBM_LANG_GO && lang != CBM_LANG_OCAML && lang != CBM_LANG_FSHARP &&
             lang != CBM_LANG_VB6) {
             cbm_pipeline_field_type_hint(rc->registry, rc->main_gbuf, &res, call->callee_name,
-                                         source_node->id);
+                                         module_qn, source_node->id);
         }
         /* Cross-language veto — the same predicate as pass_calls.c, applied
          * AFTER the field-type hint so the hint may still re-pick a compatible

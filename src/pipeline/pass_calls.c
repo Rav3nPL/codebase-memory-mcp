@@ -1539,7 +1539,7 @@ static bool fth_owner_segment_is(const char *candidate_qn, const char *type_name
 
 void cbm_pipeline_field_type_hint(const cbm_registry_t *r, const cbm_gbuf_t *gb,
                                   cbm_resolution_t *res, const char *callee_name,
-                                  int64_t source_id) {
+                                  const char *module_qn, int64_t source_id) {
     if (!res->qualified_name || res->candidate_count <= SKIP_ONE) {
         return;
     }
@@ -1579,7 +1579,8 @@ void cbm_pipeline_field_type_hint(const cbm_registry_t *r, const cbm_gbuf_t *gb,
     for (int ci = 0; ci < cand_count; ci++) {
         /* A field beside the method of its name is never what a call names
          * (cbm_registry_resolve's name strategies skip it too). */
-        if ((fth_owner_segment_is(cands[ci], type_name) ||
+        if (!cbm_registry_rust_private_hidden(r, cands[ci], module_qn) &&
+            (fth_owner_segment_is(cands[ci], type_name) ||
              fth_owner_segment_is(cands[ci], iface_name)) &&
             !cbm_registry_field_beside_method(r, cands[ci], method)) {
             const cbm_gbuf_node_t *better = cbm_gbuf_find_by_qn(gb, cands[ci]);
@@ -1617,7 +1618,7 @@ static cbm_resolution_t calls_registry_resolution(
          * both routes pick the same owner. MUST match pass_parallel.c. */
         if (lang == CBM_LANG_RUST) {
             cbm_pipeline_field_type_hint(ctx->registry, ctx->gbuf, &res, call->callee_name,
-                                         call_source_id);
+                                         module_qn, call_source_id);
         }
         /* Cross-language veto: a name-only guess never binds another
          * language's symbol (a JS app.get must not become Python's

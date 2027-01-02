@@ -455,7 +455,10 @@ cbm_resolution_t cbm_pipeline_resolve_bound_call(const cbm_registry_t *r, const 
  * Rust (#3006), so both routes make the same pick. */
 void cbm_pipeline_field_type_hint(const cbm_registry_t *r, const cbm_gbuf_t *gb,
                                   cbm_resolution_t *res, const char *callee_name,
-                                  int64_t source_id);
+                                  const char *module_qn, int64_t source_id);
+/* True when `qn` is a registered private Rust Method hidden from `module_qn`. */
+bool cbm_registry_rust_private_hidden(const cbm_registry_t *r, const char *qn,
+                                      const char *module_qn);
 /* The test verdict of the code making a reference, by the same three rules the
  * registry ranks candidates with: the extractor's verdict stored on the
  * caller's node (cbm_node_is_test), the extractor's file rule

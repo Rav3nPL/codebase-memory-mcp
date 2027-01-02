@@ -1639,6 +1639,10 @@ static void registry_visitor(const cbm_gbuf_node_t *node, void *userdata) {
         if (strstr(node->properties_json, "\"file_local\":true")) {
             cbm_registry_set_file_local(seed->registry, node->qualified_name);
         }
+        if (lang == CBM_LANG_RUST && strcmp(node->label, "Method") == 0 &&
+            strstr(node->properties_json, "\"is_exported\":false")) {
+            cbm_registry_set_private_rust_method(seed->registry, node->qualified_name);
+        }
         const char *mask = strstr(node->properties_json, "\"param_default_mask\":\"");
         const char *count = strstr(node->properties_json, "\"selector_param_count\":");
         if (mask && count) {

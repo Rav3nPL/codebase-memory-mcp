@@ -201,6 +201,8 @@ struct cbm_registry {
     CBMHashTable *scope_names;
     CBMHashTable *file_scope_defs;
     CBMHashTable *file_local; /* QNs with internal linkage; keys borrowed from exact */
+    /* Private Rust Method QNs; keys borrowed from exact. */
+    CBMHashTable *private_rust_methods;
     /* VB.NET: class QN -> its memoized Inherits closure (vb_base_closure_t,
      * key and value owned). NULL until cbm_registry_build_vb_base_closures
      * runs; the VB ownership walk falls back to a bounded live walk then. */
@@ -2002,6 +2004,51 @@ static bool build_config_language(CBMLanguage lang) {
     return cbm_language_is_build_config(lang); /* the language registry's list */
 }
 
+static bool rust_private_method_hidden_from(const char *caller_qn, const char *target_qn) {
+    if (!caller_qn || !caller_qn[0] || !target_qn) {
+        return false;
+    }
+    /* `<module>.<Type>.<method>`: private items are visible in <module> and below. */
+    size_t len = strlen(target_qn);
+    int dots = 0;
+    while (len > 0 && dots < 2) {
+        dots += target_qn[--len] == '.';
+    }
+    if (dots < 2 || len == 0) {
+        return false;
+    }
+    /* lib.rs, main.rs and mod.rs are the module of their directory, except
+     * lib.rs/main.rs do not cross Cargo crate boundaries (sibling main/lib,
+     * bin, or integration tests). */
+    size_t dot = len;
+    while (dot > 0 && target_qn[dot - 1] != '.') {
+        dot--;
+    }
+    const char *last = target_qn + dot;
+    size_t last_len = len - dot;
+    bool is_lib = dot > 0 && last_len == 3 && memcmp(last, "lib", 3) == 0;
+    bool is_main = dot > 0 && last_len == 4 && memcmp(last, "main", 4) == 0;
+    bool is_mod = dot > 0 && last_len == 3 && memcmp(last, "mod", 3) == 0;
+    if (is_lib || is_main || is_mod) {
+        len = dot - 1;
+    }
+    if (strncmp(caller_qn, target_qn, len) != 0 ||
+        (caller_qn[len] != '.' && caller_qn[len] != '\0')) {
+        return true;
+    }
+    if (caller_qn[len] != '.' || (!is_lib && !is_main)) {
+        return false;
+    }
+    const char *rem = caller_qn + len + 1;
+    if (strncmp(rem, "bin.", 4) == 0 || strncmp(rem, "tests.", 6) == 0) {
+        return true;
+    }
+    if (is_lib) {
+        return strcmp(rem, "main") == 0 || strncmp(rem, "main.", 5) == 0;
+    }
+    return strcmp(rem, "lib") == 0 || strncmp(rem, "lib.", 4) == 0;
+}
+
 bool cbm_suppress_private_rust_method(CBMLanguage caller_lang, const char *caller_qn,
                                       const char *target_label, const char *target_qn,
                                       const char *target_properties, const char *strategy) {
@@ -2011,24 +2058,7 @@ bool cbm_suppress_private_rust_method(CBMLanguage caller_lang, const char *calle
         !strstr(target_properties, "\"is_exported\":false")) {
         return false;
     }
-    /* `<module>.<Type>.<method>`: private items are visible in <module> and below. */
-    size_t len = strlen(target_qn);
-    for (int dots = 0; len > 0 && dots < 2;) {
-        dots += target_qn[--len] == '.';
-    }
-    /* lib.rs, main.rs and mod.rs are the module of their directory. */
-    size_t dot = len;
-    while (dot > 0 && target_qn[dot - 1] != '.') {
-        dot--;
-    }
-    const char *last = target_qn + dot;
-    size_t last_len = len - dot;
-    if (dot > 0 && ((last_len == 3 && (!memcmp(last, "lib", 3) || !memcmp(last, "mod", 3))) ||
-                    (last_len == 4 && !memcmp(last, "main", 4)))) {
-        len = dot - 1;
-    }
-    return strncmp(caller_qn, target_qn, len) != 0 ||
-           (caller_qn[len] != '.' && caller_qn[len] != '\0');
+    return rust_private_method_hidden_from(caller_qn, target_qn);
 }
 
 bool cbm_suppress_cross_language_suffix_match(CBMLanguage caller_lang, const char *target_file_path,
@@ -2670,6 +2700,9 @@ void cbm_registry_free(cbm_registry_t *r) {
     if (r->file_local) {
         cbm_ht_free(r->file_local);
     }
+    if (r->private_rust_methods) {
+        cbm_ht_free(r->private_rust_methods);
+    }
     if (r->file_scope_defs) {
         cbm_ht_free(r->file_scope_defs);
     }
@@ -3180,6 +3213,19 @@ void cbm_registry_set_file_local(cbm_registry_t *r, const char *qualified_name) 
     }
 }
 
+void cbm_registry_set_private_rust_method(cbm_registry_t *r, const char *qualified_name) {
+    const char *key = r && qualified_name ? cbm_ht_get_key(r->exact, qualified_name) : NULL;
+    if (!key) {
+        return;
+    }
+    if (!r->private_rust_methods) {
+        r->private_rust_methods = cbm_ht_create(CBM_SZ_1K);
+    }
+    if (r->private_rust_methods) {
+        cbm_ht_set(r->private_rust_methods, key, (void *)key);
+    }
+}
+
 /* shortcut: a source file #include'd by another loses edges to its statics;
  * revisit when includes of source files are tracked apart from headers. */
 static bool hidden_from_module(const cbm_registry_t *r, const char *qn, const char *module_qn) {
@@ -3188,6 +3234,17 @@ static bool hidden_from_module(const cbm_registry_t *r, const char *qn, const ch
     }
     size_t mlen = module_qn ? strlen(module_qn) : 0;
     return mlen == 0 || strncmp(qn, module_qn, mlen) != 0 || qn[mlen] != '.';
+}
+
+bool cbm_registry_rust_private_hidden(const cbm_registry_t *r, const char *qn,
+                                      const char *module_qn) {
+    if (!r || !r->private_rust_methods || !qn || !cbm_ht_get(r->private_rust_methods, qn)) {
+        return false;
+    }
+    if (!module_qn || !module_qn[0]) {
+        return true;
+    }
+    return rust_private_method_hidden_from(module_qn, qn);
 }
 
 void cbm_registry_set_swift_signature(cbm_registry_t *r, const char *qualified_name,
@@ -5336,12 +5393,13 @@ static cbm_resolution_t resolve_name_lookup(const cbm_registry_t *r, const char 
     char *linked_items[REG_MAX_CANDIDATES];
     uint8_t linked_test[REG_MAX_CANDIDATES];
     uint8_t linked_lang[REG_MAX_CANDIDATES];
-    if (r->file_local && arr->count <= REG_MAX_CANDIDATES) {
+    if ((r->file_local || r->private_rust_methods) && arr->count <= REG_MAX_CANDIDATES) {
         const uint8_t *flags = qn_test_flags(arr);
         const uint8_t *langs = qn_lang_flags(arr);
         int n = 0;
         for (int i = 0; i < arr->count; i++) {
-            if (hidden_from_module(r, arr->items[i], module_qn)) {
+            if (hidden_from_module(r, arr->items[i], module_qn) ||
+                cbm_registry_rust_private_hidden(r, arr->items[i], module_qn)) {
                 continue;
             }
             linked_items[n] = arr->items[i];
@@ -5374,6 +5432,7 @@ static cbm_resolution_t resolve_name_lookup(const cbm_registry_t *r, const char 
         }
         const char *q = qualified_suffix_match(arr, callee_name, skip_members ? r : NULL, NULL);
         if (q && !hidden_from_module(r, q, module_qn) &&
+            !cbm_registry_rust_private_hidden(r, q, module_qn) &&
             qualified_root_names_project(callee_name, q, module_qn, import_keys, import_count)) {
             return (cbm_resolution_t){q, "qualified_suffix", CONF_QUALIFIED_SUFFIX, REG_RESOLVED};
         }

@@ -5013,10 +5013,52 @@ static bool c_family_file_local(const CBMExtractCtx *ctx, TSNode node) {
 }
 
 /* `pub` items, plus trait methods and `impl Trait for X` methods, which take no `pub`. */
-static bool rust_is_exported(TSNode decl) {
+static bool rust_visibility_is_self(TSNode vis, const char *source) {
+    if (ts_node_named_child_count(vis) > 0 &&
+        strcmp(ts_node_type(ts_node_named_child(vis, 0)), "self") == 0) {
+        return true;
+    }
+    uint32_t start = ts_node_start_byte(vis);
+    uint32_t end = ts_node_end_byte(vis);
+    if (!source || end <= start) {
+        return false;
+    }
+    const char *p = source + start;
+    const char *pe = source + end;
+    if ((size_t)(pe - p) >= 3 && memcmp(p, "pub", 3) == 0) {
+        p += 3;
+    }
+    while (p < pe && isspace((unsigned char)*p)) {
+        p++;
+    }
+    if (p >= pe || *p != '(') {
+        return false;
+    }
+    p++;
+    while (p < pe && isspace((unsigned char)*p)) {
+        p++;
+    }
+    if ((size_t)(pe - p) > 2 && memcmp(p, "in", 2) == 0 && isspace((unsigned char)p[2])) {
+        p += 2;
+        while (p < pe && isspace((unsigned char)*p)) {
+            p++;
+        }
+    }
+    if ((size_t)(pe - p) < 4 || memcmp(p, "self", 4) != 0) {
+        return false;
+    }
+    p += 4;
+    while (p < pe && isspace((unsigned char)*p)) {
+        p++;
+    }
+    return p < pe && *p == ')';
+}
+
+static bool rust_is_exported(TSNode decl, const char *source) {
     for (uint32_t i = 0; i < ts_node_named_child_count(decl); i++) {
-        if (strcmp(ts_node_type(ts_node_named_child(decl, i)), "visibility_modifier") == 0) {
-            return true;
+        TSNode child = ts_node_named_child(decl, i);
+        if (strcmp(ts_node_type(child), "visibility_modifier") == 0) {
+            return !rust_visibility_is_self(child, source);
         }
     }
     TSNode list = ts_node_parent(decl);
@@ -5024,6 +5066,9 @@ static bool rust_is_exported(TSNode decl) {
         return false;
     }
     TSNode owner = ts_node_parent(list);
+    if (ts_node_is_null(owner)) {
+        return false;
+    }
     return strcmp(ts_node_type(owner), "trait_item") == 0 ||
            (strcmp(ts_node_type(owner), "impl_item") == 0 &&
             !ts_node_is_null(ts_node_child_by_field_name(owner, TS_FIELD("trait"))));
@@ -5034,7 +5079,7 @@ static bool def_is_exported(const CBMExtractCtx *ctx, TSNode decl, const char *n
         return jvm_cs_is_exported(decl, ctx->source, ctx->language);
     }
     if (ctx->language == CBM_LANG_RUST) {
-        return rust_is_exported(decl);
+        return rust_is_exported(decl, ctx->source);
     }
     return cbm_is_exported(name, ctx->language);
 }

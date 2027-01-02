@@ -23069,7 +23069,18 @@ static int rust_private_method_case(int pad_files) {
         FAIL("tmpdir");
     }
     write_temp_file(tmp, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
-    write_temp_file(tmp, "src/lib.rs", "pub mod stream;\npub mod other;\n");
+    write_temp_file(tmp, "src/lib.rs",
+                    "pub mod stream;\npub mod other;\npub mod a_priv;\npub mod z_pub;\n");
+    write_temp_file(tmp, "src/a_priv.rs",
+                    "pub struct Priv;\n"
+                    "impl Priv {\n"
+                    "    fn shadowed(&self) {}\n"
+                    "}\n");
+    write_temp_file(tmp, "src/z_pub.rs",
+                    "pub struct Pub;\n"
+                    "impl Pub {\n"
+                    "    pub fn shadowed(&self) {}\n"
+                    "}\n");
     write_temp_file(tmp, "src/stream.rs",
                     "pub mod child;\n"
                     "pub struct Reader;\n"
@@ -23088,7 +23099,8 @@ static int rust_private_method_case(int pad_files) {
                     "fn foreign_key(o: Unknown) { o.chain.key(); }\n"
                     "fn foreign_open(x: Unknown) { x.open_all(); }\n"
                     "fn foreign_show(x: Unknown) { x.show_it(); }\n"
-                    "fn foreign_impl(x: Unknown) { x.show_all(); }\n");
+                    "fn foreign_impl(x: Unknown) { x.show_all(); }\n"
+                    "fn foreign_shadowed(x: Unknown) { x.shadowed(); }\n");
     cbm_pipeline_t *p = NULL;
     cbm_store_t *s = rust_fixture_run(tmp, pad_files, "private_method.db", &p);
     ASSERT_NOT_NULL(s);
@@ -23103,6 +23115,12 @@ static int rust_private_method_case(int pad_files) {
     ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_open", "open_all", def), 1);
     ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_show", "show_it", def), 1);
     ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_impl", "show_all", def), 1);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_shadowed", "shadowed",
+                                       "src/z_pub.rs"),
+              1);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "foreign_shadowed", "shadowed",
+                                       "src/a_priv.rs"),
+              0);
 
     cbm_store_close(s);
     cbm_pipeline_free(p);

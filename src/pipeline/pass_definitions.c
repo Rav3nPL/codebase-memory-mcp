@@ -551,6 +551,9 @@ static void process_def(cbm_pipeline_ctx_t *ctx, const CBMDefinition *def, const
             if (def->is_file_local) {
                 cbm_registry_set_file_local(ctx->registry, def->qualified_name);
             }
+            if (lang == CBM_LANG_RUST && !def->is_exported && strcmp(def->label, "Method") == 0) {
+                cbm_registry_set_private_rust_method(ctx->registry, def->qualified_name);
+            }
             cbm_registry_note_stem_owner(ctx->registry, def->qualified_name, ctx->project_name,
                                          def_rel, lang);
         }

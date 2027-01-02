@@ -1448,10 +1448,29 @@ TEST(suppress_private_rust_method_by_module) {
     ASSERT_TRUE(HIDDEN("p.src"));
     qn = "p.src.lib.Reader.take";
     ASSERT_FALSE(HIDDEN("p.src.other.run"));
+    ASSERT_FALSE(HIDDEN("p.src.main_util.run"));
+    ASSERT_TRUE(HIDDEN("p.src.main"));
+    ASSERT_TRUE(HIDDEN("p.src.main.run"));
+    ASSERT_TRUE(HIDDEN("p.src.bin.cli.run"));
+    ASSERT_TRUE(HIDDEN("p.src.tests.it.run"));
+    ASSERT_TRUE(HIDDEN("p.tests.it.run"));
+    qn = "p.src.main.App.secret";
+    ASSERT_FALSE(HIDDEN("p.src.main.sub.run"));
+    ASSERT_FALSE(HIDDEN("p.src.other.run"));
+    ASSERT_TRUE(HIDDEN("p.src.lib"));
+    ASSERT_TRUE(HIDDEN("p.src.lib.run"));
+    ASSERT_TRUE(HIDDEN("p.src.bin.cli.run"));
+    ASSERT_TRUE(HIDDEN("p.src.tests.it.run"));
+    qn = "p.lib.Reader.take";
+    ASSERT_FALSE(HIDDEN("p.other.run"));
     ASSERT_TRUE(HIDDEN("p.tests.it.run"));
     qn = "p.src.a.mod.Reader.take";
     ASSERT_FALSE(HIDDEN("p.src.a.b.run"));
     ASSERT_TRUE(HIDDEN("p.src.b.run"));
+    qn = "Reader.take";
+    ASSERT_FALSE(HIDDEN("p.src.other.run"));
+    qn = "take";
+    ASSERT_FALSE(HIDDEN("p.src.other.run"));
 #undef HIDDEN
     qn = "p.src.stream.Reader.take";
     const char *far = "p.src.other.run";
@@ -1471,6 +1490,23 @@ TEST(suppress_private_rust_method_by_module) {
         cbm_suppress_private_rust_method(CBM_LANG_GO, far, "Method", qn, priv, "suffix_match"));
     ASSERT_FALSE(
         cbm_suppress_private_rust_method(CBM_LANG_RUST, far, "Method", qn, NULL, "suffix_match"));
+
+    cbm_registry_t *r = cbm_registry_new();
+    cbm_registry_add_lang(r, "shadowed", "p.src.a_priv.Priv.shadowed", "Method", CBM_LANG_RUST,
+                          false);
+    cbm_registry_set_private_rust_method(r, "p.src.a_priv.Priv.shadowed");
+    cbm_registry_add_lang(r, "shadowed", "p.src.z_pub.Pub.shadowed", "Method", CBM_LANG_RUST,
+                          false);
+    cbm_resolution_t res = cbm_registry_resolve_call_lang(r, "x.shadowed", "p.src.other", NULL,
+                                                          NULL, 0, CBM_LANG_RUST);
+    ASSERT_NOT_NULL(res.qualified_name);
+    ASSERT_STR_EQ(res.qualified_name, "p.src.z_pub.Pub.shadowed");
+    ASSERT_STR_EQ(res.strategy, "unique_name");
+    res = cbm_registry_resolve_call_lang(r, "x.shadowed", "p.src.a_priv", NULL, NULL, 0,
+                                         CBM_LANG_RUST);
+    ASSERT_NOT_NULL(res.qualified_name);
+    ASSERT_STR_EQ(res.qualified_name, "p.src.a_priv.Priv.shadowed");
+    cbm_registry_free(r);
     PASS();
 }
 

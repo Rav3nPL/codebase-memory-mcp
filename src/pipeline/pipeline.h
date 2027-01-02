@@ -334,6 +334,8 @@ bool cbm_registry_test_double_path(const char *rel_path);
  * -1 means this name has Swift definitions but no compatible overload. */
 /* A definition only its own module can name (C/C++ internal linkage). */
 void cbm_registry_set_file_local(cbm_registry_t *r, const char *qualified_name);
+/* A private Rust Method only its own module (or child modules) can name. */
+void cbm_registry_set_private_rust_method(cbm_registry_t *r, const char *qualified_name);
 void cbm_registry_set_swift_signature(cbm_registry_t *r, const char *qualified_name,
                                       uint64_t default_mask, uint8_t param_count,
                                       const char *selector);
