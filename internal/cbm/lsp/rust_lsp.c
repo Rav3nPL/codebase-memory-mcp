@@ -3663,7 +3663,8 @@ static void rust_collect_macro_rules(RustLSPContext *ctx, TSNode root) {
 /* macro_rules! uses textual scope: a definition is visible only after its
  * declaration, inside the containing module. A nested module may shadow an
  * outer definition; within one scope the latest preceding definition wins.
- * Returns the first rule of the selected definition. */
+ * Every rule belonging to the selected definition shares the same source
+ * coordinates, so expansion can still try its patterns in declaration order. */
 static RustMacroRule *rust_visible_macro_definition(RustLSPContext *ctx, const char *macro_name,
                                                     TSNode invocation) {
     if (!ctx || !macro_name || !ctx->macro_rules_arr)
@@ -4136,11 +4137,21 @@ static char *macro_substitute(CBMArena *arena, const char *xs, int xs_len, const
 /* Re-parse a user macro's transcriber body as a synthetic Rust
  * function and walk it for calls. */
 extern const TSLanguage *tree_sitter_rust(void);
-/* True when there is nothing to choose: one collected rule of that name and no
- * uncollected (block-local) definition around the invocation. Only then can an
- * expansion be given a call site without a real matcher. */
-static bool rust_macro_is_unambiguous(RustLSPContext *ctx, const char *mname,
-                                      const RustMacroRule *visible, TSNode invocation) {
+/* A call site is given only where nothing is guessed: a direct invocation of the
+ * one empty-pattern arm of that name, defining no function, with no macro from
+ * another file or block-local definition that could shadow it. */
+static bool rust_macro_may_be_sited(RustLSPContext *ctx, const char *mname,
+                                    const RustMacroRule *visible, TSNode invocation) {
+    if (ctx->source != ctx->root_source || !visible->pattern_text || !visible->transcriber_text ||
+        macro_skip_ws(visible->pattern_text, visible->pattern_len, 0) != visible->pattern_len ||
+        strstr(ctx->source, "macro_use"))
+        return false;
+    const char *body = visible->transcriber_text;
+    for (const char *f = strstr(body, "fn"); f; f = strstr(f + 2, "fn")) {
+        bool starts = f == body || (!isalnum((unsigned char)f[-1]) && f[-1] != '_');
+        if (starts && !isalnum((unsigned char)f[2]) && f[2] != '_')
+            return false;
+    }
     int rules = 0;
     for (int i = 0; i < ctx->macro_rules_count; i++) {
         rules += strcmp(ctx->macro_rules_arr[i]->macro_name, mname) == 0;
@@ -4156,21 +4167,9 @@ static bool rust_macro_is_unambiguous(RustLSPContext *ctx, const char *mname,
             TSNode name = ts_node_child_by_field_name(c, "name", 4);
             char *text = ts_node_is_null(name) ? NULL : rust_node_text(ctx, name);
             if (text && strcmp(text, mname) == 0 &&
-                (ctx->source != ctx->root_source ||
-                 ts_node_start_byte(c) != visible->definition_start_byte))
+                ts_node_start_byte(c) != visible->definition_start_byte)
                 return false;
         }
-    }
-    return true;
-}
-
-/* A repetition or a metavar left in the text means the expansion is a guess. */
-static bool rust_macro_expansion_is_faithful(const RustMacroRule *rule, const char *substituted) {
-    if (strstr(rule->transcriber_text, "$("))
-        return false;
-    for (const char *d = strchr(substituted, '$'); d; d = strchr(d + 1, '$')) {
-        if (strncmp(d, "$crate", 6) != 0)
-            return false;
     }
     return true;
 }
@@ -4185,19 +4184,18 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     if (!visible)
         return;
 
+    /* Try each rule from the lexically selected definition until one matches;
+     * first matching rule wins. */
+    RustMacroRule *hit = NULL;
     MacroEnv env;
     memset(&env, 0, sizeof(env));
 
     /* Extract the invocation argument text. */
     const char *inv_args = NULL;
     int inv_args_len = 0;
-    /* Arguments are read only when there is one arm to bind them to. The grammar
-     * has no `arguments` field here: the list is a token_tree child. */
-    bool sole = rust_macro_is_unambiguous(ctx, mname, visible, invocation);
-    uint32_t inv_children = sole ? ts_node_child_count(invocation) : 0;
-    for (uint32_t i = 0; i < inv_children; i++) {
-        TSNode args_tt = ts_node_child(invocation, i);
-        if (strcmp(ts_node_type(args_tt), "token_tree") == 0) {
+    if (!ts_node_is_null(invocation)) {
+        TSNode args_tt = ts_node_child_by_field_name(invocation, "arguments", 9);
+        if (!ts_node_is_null(args_tt)) {
             char *at = cbm_node_text(ctx->arena, args_tt, ctx->source);
             if (at) {
                 rust_macro_strip_outer(at, (int)strlen(at), &inv_args, &inv_args_len);
@@ -4205,17 +4203,31 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
         }
     }
 
-    /* The first arm is expanded even when it does not match: its literal calls
-     * still count. Arguments exist only when it is the sole arm. */
-    if (visible->pattern_text && inv_args)
-        macro_pattern_match(visible->pattern_text, visible->pattern_len, inv_args, inv_args_len,
-                            &env);
-    if (!visible->transcriber_text || visible->transcriber_len <= 0)
+    for (int i = 0; i < ctx->macro_rules_count; i++) {
+        RustMacroRule *r = ctx->macro_rules_arr[i];
+        if (strcmp(r->macro_name, mname) != 0 ||
+            r->definition_start_byte != visible->definition_start_byte ||
+            r->scope_start_byte != visible->scope_start_byte ||
+            r->scope_end_byte != visible->scope_end_byte) {
+            continue;
+        }
+        memset(&env, 0, sizeof(env));
+        if (r->pattern_text && inv_args &&
+            macro_pattern_match(r->pattern_text, r->pattern_len, inv_args, inv_args_len, &env)) {
+            hit = r;
+            break;
+        }
+        /* Fall back to first-rule match without arg substitution if
+         * the pattern doesn't match — still expand to walk the body. */
+        if (!hit)
+            hit = r;
+    }
+    if (!hit || !hit->transcriber_text || hit->transcriber_len <= 0)
         return;
 
     /* Substitute the bound metavars into the transcriber body. */
     char *substituted =
-        macro_substitute(ctx->arena, visible->transcriber_text, visible->transcriber_len, &env);
+        macro_substitute(ctx->arena, hit->transcriber_text, hit->transcriber_len, &env);
     if (!substituted)
         return;
 
@@ -4245,20 +4257,13 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     TSTree *tree = ts_parser_parse_string(parser, NULL, wrapped, (uint32_t)strlen(wrapped));
     if (tree) {
         ctx->macro_expand_depth++;
-        /* Only a direct invocation has a real site; nested expansions keep it,
-         * unless they are a guess themselves. */
+        /* Nested expansions get no site, not even the enclosing one. */
+        bool sited = rust_macro_may_be_sited(ctx, mname, visible, invocation);
         uint32_t saved_site_start = ctx->macro_site_start_byte;
         uint32_t saved_site_end = ctx->macro_site_end_byte;
-        int saved_inject = ctx->inject_syn_calls;
-        bool faithful = sole && rust_macro_expansion_is_faithful(visible, substituted);
-        if (!faithful) {
-            ctx->macro_site_start_byte = 0;
-            ctx->macro_site_end_byte = 0;
-        } else if (faithful && ctx->source == ctx->root_source) {
-            ctx->macro_site_start_byte = ts_node_start_byte(invocation);
-            ctx->macro_site_end_byte = ts_node_end_byte(invocation);
-            ctx->inject_syn_calls++;
-        }
+        ctx->macro_site_start_byte = sited ? ts_node_start_byte(invocation) : 0;
+        ctx->macro_site_end_byte = sited ? ts_node_end_byte(invocation) : 0;
+        ctx->inject_syn_calls += sited;
         TSNode root = ts_tree_root_node(tree);
         uint32_t rnc = ts_node_child_count(root);
         for (uint32_t i = 0; i < rnc; i++) {
@@ -4299,7 +4304,7 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
         }
         ctx->macro_site_start_byte = saved_site_start;
         ctx->macro_site_end_byte = saved_site_end;
-        ctx->inject_syn_calls = saved_inject;
+        ctx->inject_syn_calls -= sited;
         ctx->macro_expand_depth--;
         ts_tree_delete(tree);
     }

@@ -3132,10 +3132,9 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      ANY->METHOD linking, C++ std::* method_not_found veto, C++17
  *      comma-separated using and PostgreSQL DO $$ blocks. Indexes built before
  *      rebuild once on upgrade (preserving ADRs).
- *  109: Rust: calls in a macro_rules! expansion carry the invocation's site when
- *      the name has one definition with one arm and its metavars substitute
- *      (rust_lsp.c). An index built without this misses those edges, so it
- *      rebuilds once on upgrade.
+ *  109: Rust: calls in a direct macro_rules! expansion carry the invocation's site
+ *      when the name's only arm has an empty pattern (rust_lsp.c). An index built
+ *      without this misses those edges, so it rebuilds once on upgrade.
  * The unresolved-call coverage threshold remains independent. */
 enum { CBM_SEMANTIC_INDEX_VERSION = 109 };
 

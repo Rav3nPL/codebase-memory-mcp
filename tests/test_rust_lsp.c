@@ -1507,8 +1507,7 @@ TEST(rustlsp_nested_macro_rules_call_does_not_inherit_outer_site_map) {
 
 /* A direct invocation is the only real site for calls in its transcriber. */
 TEST(rustlsp_direct_macro_rules_call_uses_invocation_site) {
-    const char *source = "macro_rules! inner { () => {{ body_target() }}; }\n"
-                         "macro_rules! poke { () => {{ inner!() }}; }\n"
+    const char *source = "macro_rules! poke { () => {{ body_target() }}; }\n"
                          "fn body_target() {}\n"
                          "fn run() { poke!(); }\n";
     const char *site = strstr(source, "poke!();");
@@ -1576,39 +1575,31 @@ TEST(rustlsp_macro_rules_ambiguous_definition_has_no_carrier) {
     PASS();
 }
 
-TEST(rustlsp_macro_rules_unexpandable_single_arm_has_no_carrier) {
-    ASSERT_EQ(carriers_of("macro_rules! m { ($($x:ident),*) => {{ $( wrong_fn(); )* }}; }\n"
+/* A site needs an empty-pattern arm, a direct invocation, a body that defines no
+ * function and no macro imported from another file. */
+TEST(rustlsp_macro_rules_guessed_expansion_has_no_carrier) {
+    ASSERT_EQ(carriers_of("macro_rules! inner { () => {{ wrong_fn() }}; }\n"
+                          "macro_rules! poke { () => {{ inner!() }}; }\n"
+                          "fn wrong_fn() {}\n"
+                          "fn run() { poke!(); }\n",
+                          "wrong_fn"),
+              0);
+    ASSERT_EQ(carriers_of("macro_rules! m { ($x:expr) => {{ wrong_fn() }}; }\n"
+                          "fn wrong_fn() {}\n"
+                          "fn run() { m!(1); }\n",
+                          "wrong_fn"),
+              0);
+    ASSERT_EQ(carriers_of("macro_rules! m { () => {{ fn unused() { wrong_fn(); } }}; }\n"
                           "fn wrong_fn() {}\n"
                           "fn run() { m!(); }\n",
                           "wrong_fn"),
               0);
-    ASSERT_EQ(carriers_of("macro_rules! m { ($s:literal, $f:ident) => {{ $f() }}; }\n"
-                          "fn f() {}\n"
-                          "fn helper() {}\n"
-                          "fn run() { m!(\"a\", helper); }\n",
-                          "f"),
+    ASSERT_EQ(carriers_of("#[macro_use]\nmod other;\n"
+                          "macro_rules! m { () => {{ wrong_fn() }}; }\n"
+                          "fn wrong_fn() {}\n"
+                          "fn run() { m!(); }\n",
+                          "wrong_fn"),
               0);
-    PASS();
-}
-
-/* The matcher failing on the only arm changes nothing: there is no other arm. */
-TEST(rustlsp_macro_rules_single_arm_literal_calls_survive_match_failure) {
-    ASSERT_EQ(carriers_of("macro_rules! log { ($n:literal, $s:literal) => {{ sink() }}; }\n"
-                          "fn sink() {}\n"
-                          "fn run() { log!(1, \"hi\"); }\n",
-                          "sink"),
-              1);
-    PASS();
-}
-
-TEST(rustlsp_macro_rules_substitutes_metavars) {
-    const char *source = "macro_rules! invoke { ($f:ident) => {{ $f() }}; }\n"
-                         "macro_rules! pass { ($e:expr) => {{ $e }}; }\n"
-                         "fn helper() {}\n"
-                         "fn bar() {}\n"
-                         "fn run() { invoke!(helper); pass!(bar()); }\n";
-    ASSERT_EQ(carriers_of(source, "helper"), 1);
-    ASSERT_EQ(carriers_of(source, "bar"), 1);
     PASS();
 }
 
@@ -7986,9 +7977,7 @@ void suite_rust_lsp(void) {
     RUN_TEST(rustlsp_nested_macro_rules_call_does_not_inherit_outer_site_map);
     RUN_TEST(rustlsp_direct_macro_rules_call_uses_invocation_site);
     RUN_TEST(rustlsp_macro_rules_ambiguous_definition_has_no_carrier);
-    RUN_TEST(rustlsp_macro_rules_unexpandable_single_arm_has_no_carrier);
-    RUN_TEST(rustlsp_macro_rules_single_arm_literal_calls_survive_match_failure);
-    RUN_TEST(rustlsp_macro_rules_substitutes_metavars);
+    RUN_TEST(rustlsp_macro_rules_guessed_expansion_has_no_carrier);
     RUN_TEST(rustlsp_ordinary_same_leaf_calls_join_by_exact_site);
     RUN_TEST(rustlsp_crossfile_free_function);
 

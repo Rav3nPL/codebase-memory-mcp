@@ -9915,6 +9915,44 @@ TEST(tool_trace_default_includes_call_reference) {
     PASS();
 }
 
+/* A call that only goes through a hidden test row is no proven direct call. */
+TEST(tool_trace_via_does_not_hide_filtered_test_predecessor) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    cbm_mcp_server_set_project(srv, "tom");
+    ASSERT_EQ(cbm_store_upsert_project(store, "tom", "/tmp/trace-hidden"), CBM_STORE_OK);
+    const char *names[] = {"rootQz", "testQz", "topQz"};
+    const char *files[] = {"a.c", "tests/test_a.c", "a.c"};
+    int64_t ids[3];
+    for (int i = 0; i < 3; i++) {
+        char qn[32];
+        (void)snprintf(qn, sizeof(qn), "tom.a.%s", names[i]);
+        cbm_node_t node = {.project = "tom",
+                           .label = "Function",
+                           .name = names[i],
+                           .qualified_name = qn,
+                           .file_path = files[i],
+                           .start_line = 1,
+                           .end_line = 2};
+        ids[i] = cbm_store_upsert_node(store, &node);
+    }
+    for (int i = 1; i < 3; i++) {
+        cbm_edge_t call = {
+            .project = "tom", .source_id = ids[i], .target_id = ids[i - 1], .type = "CALLS"};
+        ASSERT_GT(cbm_store_insert_edge(store, &call), 0);
+    }
+
+    int callers = -1;
+    char *text = tom_trace(srv, "rootQz", &callers);
+    ASSERT_NOT_NULL(text);
+    ASSERT_EQ(callers, 1);
+    ASSERT_NOT_NULL(strstr(text, "\"?\""));
+    free(text);
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 /* Past the edge-data cap a row's relation is unknown, and rows are still complete. */
 TEST(tool_trace_via_is_unknown_when_edge_data_saturates) {
     enum { HUBS = 76 };
@@ -36732,6 +36770,7 @@ SUITE(mcp) {
     RUN_TEST(tool_check_index_coverage_summarizes_unresolved_calls_issue3472);
     RUN_TEST(tool_trace_default_includes_call_reference);
     RUN_TEST(tool_trace_via_is_unknown_when_edge_data_saturates);
+    RUN_TEST(tool_trace_via_does_not_hide_filtered_test_predecessor);
     RUN_TEST(tool_check_index_coverage_reports_paths_scopes_and_ranges);
     RUN_TEST(tool_check_index_coverage_pages_exact_paths_and_restores_raw_diagnostics);
     RUN_TEST(tool_check_index_coverage_preserves_multiple_scope_labels);
