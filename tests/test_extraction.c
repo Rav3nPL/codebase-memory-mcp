@@ -19624,6 +19624,87 @@ TEST(extract_rust_macro_arg_callable_candidates) {
     PASS();
 }
 
+static int count_rust_resolved_kind(const CBMFileResult *r, const char *caller_sub,
+                                    const char *callee_sub, CBMResolvedKind kind) {
+    int count = 0;
+    for (int i = 0; i < r->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+        if (rc->kind == kind && rc->caller_qn && strstr(rc->caller_qn, caller_sub) &&
+            rc->callee_qn && strstr(rc->callee_qn, callee_sub)) {
+            count++;
+        }
+    }
+    return count;
+}
+
+TEST(extract_rust_macro_arg_worf_regressions) {
+    const char *src = "struct S { show: i32 }\n"
+                      "fn show() {}\n"
+                      "fn apply(_f: fn()) {}\n"
+                      "macro_rules! discard_ident { ($x:ident) => {}; }\n"
+                      "macro_rules! discard_expr { ($x:expr) => {}; }\n"
+                      "macro_rules! pass_expr { ($e:expr) => { $e }; }\n"
+                      "fn h_vec() { ext!(vec![show]); }\n"
+                      "fn h_paren() { ext!(inner!(show)); }\n"
+                      "fn h_brace() { ext!(inner!{show}); }\n"
+                      "fn h_pass() { pass_expr!(apply(show)); }\n"
+                      "fn e_pass_call() { pass_expr!(show()); }\n"
+                      "fn n_stringify() { let _ = stringify!(show); }\n"
+                      "fn n_cfg() { let _ = cfg!(show); }\n"
+                      "fn n_concat() { let _ = concat!(show); }\n"
+                      "fn n_discard_id() { discard_ident!(show); }\n"
+                      "fn n_discard_ex() { discard_expr!(show); }\n"
+                      "fn n_struct() { let _ = ext!(S { show: 1 }); }\n"
+                      "fn n_array() { let _ = ext!([show]); }\n";
+    CBMFileResult *r = extract(src, CBM_LANG_RUST, "t", "src/lib.rs");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+
+    /* Syntactic candidates: nested macro delimiters allowed, array/struct excluded. */
+    int cand_vec = 0, cand_paren = 0, cand_brace = 0, cand_pass = 0, cand_arr = 0, cand_struct = 0;
+    for (int i = 0; i < r->usages.count; i++) {
+        const CBMUsage *u = &r->usages.items[i];
+        if (!u->may_be_call_reference || !u->enclosing_func_qn || !u->ref_name ||
+            strcmp(u->ref_name, "show") != 0) {
+            continue;
+        }
+        if (strstr(u->enclosing_func_qn, "h_vec"))
+            cand_vec++;
+        else if (strstr(u->enclosing_func_qn, "h_paren"))
+            cand_paren++;
+        else if (strstr(u->enclosing_func_qn, "h_brace"))
+            cand_brace++;
+        else if (strstr(u->enclosing_func_qn, "h_pass"))
+            cand_pass++;
+        else if (strstr(u->enclosing_func_qn, "n_array"))
+            cand_arr++;
+        else if (strstr(u->enclosing_func_qn, "n_struct"))
+            cand_struct++;
+    }
+    ASSERT_EQ(cand_vec, 1);
+    ASSERT_EQ(cand_paren, 1);
+    ASSERT_EQ(cand_brace, 1);
+    ASSERT_EQ(cand_pass, 1);
+    ASSERT_EQ(cand_arr, 0);
+    ASSERT_EQ(cand_struct, 0);
+
+    /* Semantic resolution checks for all 4 Worf hits. */
+    ASSERT_EQ(count_rust_resolved_kind(r, "h_vec", "show", CBM_RESOLVED_CALL_REFERENCE), 1);
+    ASSERT_EQ(count_rust_resolved_kind(r, "h_paren", "show", CBM_RESOLVED_CALL_REFERENCE), 1);
+    ASSERT_EQ(count_rust_resolved_kind(r, "h_brace", "show", CBM_RESOLVED_CALL_REFERENCE), 1);
+    ASSERT_EQ(count_rust_resolved_kind(r, "h_pass", "show", CBM_RESOLVED_CALL_REFERENCE), 1);
+    ASSERT_EQ(count_rust_resolved_kind(r, "e_pass_call", "show", CBM_RESOLVED_INVOCATION), 1);
+    ASSERT_EQ(count_rust_resolved_kind(r, "e_pass_call", "show", CBM_RESOLVED_CALL_REFERENCE), 0);
+    ASSERT_EQ(count_rust_resolved_kind(r, "n_stringify", "show", CBM_RESOLVED_CALL_REFERENCE), 0);
+    ASSERT_EQ(count_rust_resolved_kind(r, "n_cfg", "show", CBM_RESOLVED_CALL_REFERENCE), 0);
+    ASSERT_EQ(count_rust_resolved_kind(r, "n_concat", "show", CBM_RESOLVED_CALL_REFERENCE), 0);
+    ASSERT_EQ(count_rust_resolved_kind(r, "n_discard_id", "show", CBM_RESOLVED_CALL_REFERENCE), 0);
+    ASSERT_EQ(count_rust_resolved_kind(r, "n_discard_ex", "show", CBM_RESOLVED_CALL_REFERENCE), 0);
+
+    cbm_free_result(r);
+    PASS();
+}
+
 /* Function.is_test must follow the file's test-directory membership, not just
  * a test_/_test basename convention: a helper under tests/ with none of those
  * naming conventions (tests/helpers/fixtures.c) was previously indexed as an
@@ -27322,6 +27403,7 @@ SUITE(extraction) {
     RUN_TEST(walk_defs_no_truncation_over_4096_issue668);
     RUN_TEST(extract_rust_test_attr_marks_is_test_issue855);
     RUN_TEST(extract_rust_macro_arg_callable_candidates);
+    RUN_TEST(extract_rust_macro_arg_worf_regressions);
     RUN_TEST(extract_rust_cfg_test_scope_marks_is_test);
     RUN_TEST(extract_rust_is_exported_follows_visibility);
     RUN_TEST(extract_c_test_dir_marks_is_test_issue1294);

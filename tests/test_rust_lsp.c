@@ -614,6 +614,101 @@ TEST(rustlsp_macro_arg_callable_references) {
     PASS();
 }
 
+TEST(rustlsp_worf_hit1_non_eval_std_macros_no_call_ref) {
+    const char *src = "fn show() {}\n"
+                      "fn f_stringify() { let _ = stringify!(show); }\n"
+                      "fn f_stringify_call() { let _ = stringify!(show()); }\n"
+                      "fn f_cfg() { let _ = cfg!(show); }\n"
+                      "fn f_concat() { let _ = concat!(show); }\n"
+                      "fn f_env() { let _ = env!(show); }\n"
+                      "fn f_opt_env() { let _ = option_env!(show); }\n"
+                      "fn f_inc_str() { let _ = include_str!(show); }\n"
+                      "fn f_inc_bytes() { let _ = include_bytes!(show); }\n"
+                      "fn f_comp_err() { compile_error!(show); }\n"
+                      "fn f_file() { let _ = file!(show); }\n"
+                      "fn f_line() { let _ = line!(show); }\n"
+                      "fn f_col() { let _ = column!(show); }\n"
+                      "fn f_mod() { let _ = module_path!(show); }\n";
+    CBMFileResult *r = extract_rust(src);
+    ASSERT_NOT_NULL(r);
+    static const char *const fns[] = {
+        "f_stringify", "f_stringify_call", "f_cfg",  "f_concat", "f_env", "f_opt_env", "f_inc_str",
+        "f_inc_bytes", "f_comp_err",       "f_file", "f_line",   "f_col", "f_mod",
+    };
+    for (int i = 0; i < (int)(sizeof(fns) / sizeof(fns[0])); i++) {
+        int ref_n = count_resolved_kind(r, fns[i], "show", CBM_RESOLVED_CALL_REFERENCE);
+        int call_n = count_resolved_kind(r, fns[i], "show", CBM_RESOLVED_INVOCATION);
+        ASSERT_EQ(ref_n, 0);
+        ASSERT_EQ(call_n, 0);
+    }
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(rustlsp_worf_hit2_discarding_macro_rules_bare_ident_no_call_ref) {
+    const char *src = "fn show() {}\n"
+                      "macro_rules! discard_ident { ($x:ident) => {}; }\n"
+                      "macro_rules! discard_expr { ($x:expr) => {}; }\n"
+                      "macro_rules! discard_const { ($x:expr) => { 42 }; }\n"
+                      "fn f_ident() { discard_ident!(show); }\n"
+                      "fn f_expr() { discard_expr!(show); }\n"
+                      "fn f_const() { discard_const!(show); }\n";
+    CBMFileResult *r = extract_rust(src);
+    ASSERT_NOT_NULL(r);
+    int c_ident = count_resolved_kind(r, "f_ident", "show", CBM_RESOLVED_CALL_REFERENCE);
+    int c_expr = count_resolved_kind(r, "f_expr", "show", CBM_RESOLVED_CALL_REFERENCE);
+    int c_const = count_resolved_kind(r, "f_const", "show", CBM_RESOLVED_CALL_REFERENCE);
+    cbm_free_result(r);
+    ASSERT_EQ(c_ident, 0);
+    ASSERT_EQ(c_expr, 0);
+    ASSERT_EQ(c_const, 0);
+    PASS();
+}
+
+TEST(rustlsp_worf_hit3_local_macro_pass_nested_call_arg_ref) {
+    const char *src = "fn show() {}\n"
+                      "fn apply(_f: fn()) {}\n"
+                      "macro_rules! pass_expr { ($e:expr) => { $e }; }\n"
+                      "fn f_pass() { pass_expr!(apply(show)); }\n"
+                      "fn f_pass_call() { pass_expr!(show()); }\n";
+    CBMFileResult *r = extract_rust(src);
+    ASSERT_NOT_NULL(r);
+    int c_pass_ref = count_joined_call_refs(r, "f_pass", "show");
+    int c_pass_apply = count_resolved_kind(r, "f_pass", "apply", CBM_RESOLVED_INVOCATION);
+    int c_call_inv = count_resolved_kind(r, "f_pass_call", "show", CBM_RESOLVED_INVOCATION);
+    int c_call_ref = count_resolved_kind(r, "f_pass_call", "show", CBM_RESOLVED_CALL_REFERENCE);
+    cbm_free_result(r);
+    ASSERT_EQ(c_pass_ref, 1);
+    ASSERT_EQ(c_pass_apply, 1);
+    ASSERT_EQ(c_call_inv, 1);
+    ASSERT_EQ(c_call_ref, 0);
+    PASS();
+}
+
+TEST(rustlsp_worf_hit4_nested_bracket_macro_arg_ref) {
+    const char *src = "struct S { show: i32 }\n"
+                      "fn show() {}\n"
+                      "fn f_vec() { ext!(vec![show]); }\n"
+                      "fn f_paren() { ext!(inner!(show)); }\n"
+                      "fn f_brace() { ext!(inner!{show}); }\n"
+                      "fn n_struct() { let _ = ext!(S { show: 1 }); }\n"
+                      "fn n_array() { let _ = ext!([show]); }\n";
+    CBMFileResult *r = extract_rust(src);
+    ASSERT_NOT_NULL(r);
+    int c_vec = count_joined_call_refs(r, "f_vec", "show");
+    int c_paren = count_joined_call_refs(r, "f_paren", "show");
+    int c_brace = count_joined_call_refs(r, "f_brace", "show");
+    int n_struct = count_joined_call_refs(r, "n_struct", "show");
+    int n_array = count_joined_call_refs(r, "n_array", "show");
+    cbm_free_result(r);
+    ASSERT_EQ(c_vec, 1);
+    ASSERT_EQ(c_paren, 1);
+    ASSERT_EQ(c_brace, 1);
+    ASSERT_EQ(n_struct, 0);
+    ASSERT_EQ(n_array, 0);
+    PASS();
+}
+
 /* Unknown DSL macros whose token tree contains `=>` syntax (e.g.
  * `t!("key", {"fee" => format_val(x.max_fee())})`) still resolve valid call
  * and method-call expressions inside the partial parse tree. */
@@ -8797,5 +8892,9 @@ void suite_rust_lsp(void) {
     /* Unknown/external and DSL macro argument call resolution */
     RUN_TEST(rustlsp_unknown_macro_bracket_expr_calls_resolve);
     RUN_TEST(rustlsp_macro_arg_callable_references);
+    RUN_TEST(rustlsp_worf_hit1_non_eval_std_macros_no_call_ref);
+    RUN_TEST(rustlsp_worf_hit2_discarding_macro_rules_bare_ident_no_call_ref);
+    RUN_TEST(rustlsp_worf_hit3_local_macro_pass_nested_call_arg_ref);
+    RUN_TEST(rustlsp_worf_hit4_nested_bracket_macro_arg_ref);
     RUN_TEST(rustlsp_unknown_dsl_macro_fat_arrow_calls_resolve);
 }

@@ -8941,11 +8941,11 @@ TEST(pipeline_call_reference_sequential_parallel_edge_set_parity) {
 TEST(pipeline_rust_macro_arg_call_reference_seq_par_parity) {
     static const char *const ref_callers[] = {
         "macParenCaller", "macTupleCaller",  "macBracketCaller", "macExprCaller",
-        "macIdentCaller", "macRepeatCaller", "macNestedCaller"};
+        "macIdentCaller", "macRepeatCaller", "macNestedCaller",  "macVecBracketCaller"};
     enum { ref_count = (int)(sizeof(ref_callers) / sizeof(ref_callers[0])) };
-    static const char *const neg_callers[] = {"macShadowCaller", "macStructCaller",
-                                              "macFieldCaller", "macDslCaller",
-                                              "macDirectCallCaller"};
+    static const char *const neg_callers[] = {"macShadowCaller",     "macStructCaller",
+                                              "macFieldCaller",      "macDslCaller",
+                                              "macDirectCallCaller", "macStringifyCaller"};
     enum { neg_count = (int)(sizeof(neg_callers) / sizeof(neg_callers[0])) };
 
     char tmp[256];
@@ -8974,7 +8974,9 @@ TEST(pipeline_rust_macro_arg_call_reference_seq_par_parity) {
                     "fn macDslCaller() { sql!(SELECT macroRefTarget FROM t); }\n"
                     "fn macDirectCallCaller() { ext!(macroRefTarget()); }\n"
                     "fn macRepeatCaller() { ext!(macroRefTarget, macroRefTarget); }\n"
-                    "fn macNestedCaller() { ext!(macroApply(macroRefTarget)); }\n");
+                    "fn macNestedCaller() { ext!(macroApply(macroRefTarget)); }\n"
+                    "fn macVecBracketCaller() { ext!(vec![macroRefTarget]); }\n"
+                    "fn macStringifyCaller() { let _ = stringify!(macroRefTarget); }\n");
 
     for (int i = 0; i < 55; i++) {
         char fname[32];

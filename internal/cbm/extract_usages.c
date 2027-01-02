@@ -1939,16 +1939,23 @@ static TSNode rust_macro_arg_callable_site(CBMExtractCtx *ctx, TSNode node, TSNo
         if (strcmp(gpk, "token_tree") != 0)
             return (TSNode){0};
         uint32_t tt_start = ts_node_start_byte(tt);
-        if (tt_start >= (uint32_t)ctx->source_len || ctx->source[tt_start] != '(' ||
-            ts_node_is_null(tt_prev))
+        if (tt_start >= (uint32_t)ctx->source_len || ts_node_is_null(tt_prev))
             return (TSNode){0};
         const char *tpk = ts_node_type(tt_prev);
-        if (strcmp(tpk, "identifier") == 0) {
-            char *kw = cbm_node_text(ctx->arena, tt_prev, ctx->source);
-            if (!kw || cbm_is_keyword(kw, CBM_LANG_RUST))
+        char open = ctx->source[tt_start];
+        if (strcmp(tpk, "!") == 0) {
+            if (open != '(' && open != '[' && open != '{')
                 return (TSNode){0};
-        } else if (strcmp(tpk, ">") != 0) {
-            return (TSNode){0};
+        } else {
+            if (open != '(')
+                return (TSNode){0};
+            if (strcmp(tpk, "identifier") == 0) {
+                char *kw = cbm_node_text(ctx->arena, tt_prev, ctx->source);
+                if (!kw || cbm_is_keyword(kw, CBM_LANG_RUST))
+                    return (TSNode){0};
+            } else if (strcmp(tpk, ">") != 0) {
+                return (TSNode){0};
+            }
         }
         tt = gp;
     }

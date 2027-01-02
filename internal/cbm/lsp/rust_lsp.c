@@ -4092,7 +4092,8 @@ static bool macro_pattern_match(const char *pat, int pat_len, const char *in, in
 
 /* Substitute env bindings into the transcriber text. Allocates a
  * fresh string in the arena. */
-static char *macro_substitute(CBMArena *arena, const char *xs, int xs_len, const MacroEnv *env) {
+static char *macro_substitute(CBMArena *arena, const char *xs, int xs_len, const MacroEnv *env,
+                              bool *did_sub) {
     /* Estimate output size: each metavar expansion could be up to
      * ~256 bytes; bound the total at xs_len * 4 + 4KB. */
     int cap = xs_len * 4 + 4096;
@@ -4111,7 +4112,8 @@ static char *macro_substitute(CBMArena *arena, const char *xs, int xs_len, const
                 int after = macro_consume_balanced(xs, xs_len, xp + 1);
                 int body_end = after - 1;
                 /* Emit the body recursively substituted. */
-                char *inner = macro_substitute(arena, xs + body_start, body_end - body_start, env);
+                char *inner =
+                    macro_substitute(arena, xs + body_start, body_end - body_start, env, did_sub);
                 if (inner) {
                     int il = (int)strlen(inner);
                     if (op + il < cap) {
@@ -4142,6 +4144,8 @@ static char *macro_substitute(CBMArena *arena, const char *xs, int xs_len, const
                         memcpy(out + op, b->value, b->value_len);
                         op += b->value_len;
                         xp = name_end;
+                        if (did_sub && b->value_len > 0)
+                            *did_sub = true;
                         continue;
                     }
                 }
@@ -4214,16 +4218,18 @@ static TSNode rust_macro_token_tree(TSNode invocation) {
     return args_tt;
 }
 
-/* One past the comment, string or char literal at `i`, else `i`. */
-static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNode invocation) {
+/* One past the comment, string or char literal at `i`, else `i`.
+ * Returns true only when a matched arm substituted at least one `$param`
+ * into a non-empty expansion. */
+static bool rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNode invocation) {
     if (!ctx || !mname || !ctx->macro_rules_arr)
-        return;
+        return false;
     if (ctx->macro_expand_depth >= 8)
-        return;
+        return false;
 
     RustMacroRule *visible = rust_visible_macro_definition(ctx, mname, invocation);
     if (!visible)
-        return;
+        return false;
     bool may_be_sited = rust_macro_may_be_sited(ctx, mname, visible, invocation);
 
     /* Try each rule from the lexically selected definition until one matches;
@@ -4245,6 +4251,7 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
         }
     }
 
+    bool matched = false;
     for (int i = 0; i < ctx->macro_rules_count; i++) {
         RustMacroRule *r = ctx->macro_rules_arr[i];
         if (strcmp(r->macro_name, mname) != 0 ||
@@ -4257,6 +4264,7 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
         if (r->pattern_text && inv_args &&
             macro_pattern_match(r->pattern_text, r->pattern_len, inv_args, inv_args_len, &env)) {
             hit = r;
+            matched = true;
             break;
         }
         /* Fall back to first-rule match without arg substitution if
@@ -4264,14 +4272,25 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
         if (!hit)
             hit = r;
     }
+    if (!matched)
+        memset(&env, 0, sizeof(env));
     if (!hit || !hit->transcriber_text || hit->transcriber_len <= 0)
-        return;
+        return false;
 
     /* Substitute the bound metavars into the transcriber body. */
+    bool did_sub = false;
     char *substituted =
-        macro_substitute(ctx->arena, hit->transcriber_text, hit->transcriber_len, &env);
+        macro_substitute(ctx->arena, hit->transcriber_text, hit->transcriber_len, &env, &did_sub);
     if (!substituted)
-        return;
+        return false;
+    bool has_non_ws = false;
+    for (const char *p = substituted; *p; p++) {
+        if (*p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') {
+            has_non_ws = true;
+            break;
+        }
+    }
+    bool expanded_with_param = did_sub && has_non_ws;
 
     /* Expansion memo (see RustLSPContext.macro_memo): reset per top-level
      * invocation, dedup identical (macro, substituted body) within the
@@ -4283,18 +4302,18 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     }
     uint64_t mm_key = cbm_negmemo_key(3, mname, substituted);
     if (cbm_negmemo_contains(&ctx->macro_memo, mm_key)) {
-        return;
+        return false;
     }
     cbm_negmemo_insert(&ctx->macro_memo, ctx->arena, mm_key);
 
     /* Wrap and parse. */
     char *wrapped = cbm_arena_sprintf(ctx->arena, "fn __cbm_macro_expand() { %s; }\n", substituted);
     if (!wrapped)
-        return;
+        return false;
 
     TSParser *parser = ts_parser_new();
     if (!parser)
-        return;
+        return false;
     ts_parser_set_language(parser, tree_sitter_rust());
     TSTree *tree = ts_parser_parse_string(parser, NULL, wrapped, (uint32_t)strlen(wrapped));
     if (tree) {
@@ -4351,6 +4370,7 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
         ts_tree_delete(tree);
     }
     ts_parser_delete(parser);
+    return expanded_with_param;
 }
 
 /* Re-parse the argument list of a built-in expression-macro (format!,
@@ -4365,6 +4385,23 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
  * as its own statement; the current scope (params/locals) is preserved so
  * typed receivers still resolve. */
 #define CBM_RUST_MACRO_RHS_CAP 64
+#define CBM_RUST_EVAL_STEP_CAP 200000 /* per-file budget */
+
+static void rust_resolve_refs_only_in_node(RustLSPContext *ctx, TSNode node) {
+    if (ts_node_is_null(node))
+        return;
+    if (ctx->eval_step_count > CBM_RUST_EVAL_STEP_CAP)
+        return;
+    ctx->eval_step_count++;
+    if (strcmp(ts_node_type(node), "call_expression") == 0) {
+        TSNode args_node = ts_node_child_by_field_name(node, "arguments", 9);
+        rust_resolve_callable_argument_references(ctx, args_node);
+    }
+    uint32_t nc = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < nc; i++) {
+        rust_resolve_refs_only_in_node(ctx, ts_node_named_child(node, i));
+    }
+}
 
 static void rust_walk_macro_args_tree(RustLSPContext *ctx, TSNode root, char *wrapped,
                                       uint32_t inner_start, int inner_len, size_t prefix_len,
@@ -4413,7 +4450,9 @@ static void rust_walk_macro_args_tree(RustLSPContext *ctx, TSNode root, char *wr
                 }
             }
         }
-        if (!refs_only) {
+        if (refs_only) {
+            rust_resolve_refs_only_in_node(ctx, body);
+        } else {
             ctx->inject_syn_calls++;
             rust_resolve_calls_in_node(ctx, body);
             ctx->inject_syn_calls--;
@@ -4525,7 +4564,10 @@ static void rust_resolve_macro_arg_exprs(RustLSPContext *ctx, TSNode invocation,
      * distinct source site. Top-level invocations (depth 0) always parse —
      * identical args in different enclosing functions attribute differently
      * and must all be walked. */
-    if (ctx->macro_expand_depth > 0) {
+    if (ctx->macro_expand_depth == 0 && ctx->macro_memo.slots) {
+        memset(ctx->macro_memo.slots, 0, sizeof(uint64_t) * (size_t)ctx->macro_memo.cap);
+        ctx->macro_memo.count = 0;
+    } else if (ctx->macro_expand_depth > 0) {
         uint64_t am_key = cbm_negmemo_key(4, arg_text, NULL);
         if (cbm_negmemo_contains(&ctx->macro_memo, am_key)) {
             return;
@@ -5753,7 +5795,20 @@ static void rust_resolve_condition(RustLSPContext *ctx, TSNode cond) {
 
 /* Walk every node in a function body, recording calls and refining scope
  * for control-flow constructs that bind variables. */
-#define CBM_RUST_EVAL_STEP_CAP 200000 /* per-file budget */
+static bool rust_is_non_evaluating_macro(const char *mname) {
+    if (!mname)
+        return false;
+    static const char *const non_eval[] = {
+        "stringify",     "cfg",           "concat", "env",  "option_env", "include_str",
+        "include_bytes", "compile_error", "file",   "line", "column",     "module_path",
+    };
+    for (size_t i = 0; i < sizeof(non_eval) / sizeof(non_eval[0]); i++) {
+        if (strcmp(mname, non_eval[i]) == 0)
+            return true;
+    }
+    return false;
+}
+
 static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
     if (ts_node_is_null(node))
         return;
@@ -5888,8 +5943,8 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
                  * macros with the same name. Do this before applying any
                  * built-in argument grammar or canonical std path. */
                 if (rust_has_visible_macro_definition(ctx, mname, node)) {
-                    rust_expand_user_macro(ctx, mname, node);
-                    if (ctx->source == ctx->root_source || ctx->site_map_active) {
+                    if (rust_expand_user_macro(ctx, mname, node) &&
+                        (ctx->source == ctx->root_source || ctx->site_map_active)) {
                         rust_resolve_macro_arg_exprs(ctx, node, false, true);
                     }
                 } else {
@@ -5900,7 +5955,14 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
                      * invocation without an in-file macro_rules! definition —
                      * covers std macros as well as external/proc/DSL macros
                      * whose calls are hidden inside tree-sitter's token_tree. */
-                    rust_resolve_macro_arg_exprs(ctx, node, strcmp(mname, "vec") == 0, false);
+                    TSNode args_tt = rust_macro_token_tree(node);
+                    bool bracket_column = strcmp(mname, "column") == 0 &&
+                                          !ts_node_is_null(args_tt) &&
+                                          ts_node_start_byte(args_tt) < (uint32_t)ctx->source_len &&
+                                          ctx->source[ts_node_start_byte(args_tt)] == '[';
+                    if (!rust_is_non_evaluating_macro(mname) || bracket_column) {
+                        rust_resolve_macro_arg_exprs(ctx, node, strcmp(mname, "vec") == 0, false);
+                    }
                     if (strcmp(mname, "println") == 0 || strcmp(mname, "eprintln") == 0 ||
                         strcmp(mname, "print") == 0 || strcmp(mname, "eprint") == 0 ||
                         strcmp(mname, "format") == 0 || strcmp(mname, "write") == 0 ||
