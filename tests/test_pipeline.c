@@ -23010,6 +23010,57 @@ TEST(pipeline_rust_call_never_binds_another_language_parallel) {
     return rust_registry_rust_only_case(52);
 }
 
+/* Macro and attribute names are not reserved words: a plain call binds the project fn. */
+static int rust_macro_name_call_case(int pad_files) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_rust_macroname_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+    write_temp_file(tmp, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
+    write_temp_file(tmp, "src/lib.rs",
+                    "pub fn derive(n: u32) {}\n"
+                    "pub fn test() {}\n"
+                    "pub fn write(n: u32) {}\n"
+                    "pub fn format() {}\n"
+                    "pub fn allow() {}\n"
+                    "fn run(s: &mut String) {\n"
+                    "    derive(1);\n"
+                    "    test();\n"
+                    "    format();\n"
+                    "    allow();\n"
+                    "    allow();\n"
+                    "    warn();\n"
+                    "}\n"
+                    "fn plain() { write(1); }\n"
+                    "fn mac(s: &mut String) { write!(s, \"x\"); }\n");
+    cbm_pipeline_t *p = NULL;
+    cbm_store_t *s = rust_fixture_run(tmp, pad_files, "macro_name.db", &p);
+    ASSERT_NOT_NULL(s);
+    const char *project = cbm_pipeline_project_name(p);
+
+    static const char *const names[] = {"derive", "test", "format", "allow"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "run", names[i], "src/lib.rs"), 1);
+    }
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "plain", "write", "src/lib.rs"), 1);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "run", "warn", "src/lib.rs"), 0);
+    ASSERT_EQ(named_edge_to_file_count(s, project, "CALLS", "mac", "write", "src/lib.rs"), 0);
+
+    cbm_store_close(s);
+    cbm_pipeline_free(p);
+    th_rmtree(tmp);
+    PASS();
+}
+
+TEST(pipeline_rust_call_of_macro_named_fn) {
+    return rust_macro_name_call_case(0);
+}
+
+TEST(pipeline_rust_call_of_macro_named_fn_parallel) {
+    return rust_macro_name_call_case(52);
+}
+
 TEST(pipeline_rust_grouped_import_resolves_assoc_call_issue2922) {
     enum { MANY_BYTES = 64 * 1024 };
     char tmp[256];
@@ -65416,6 +65467,8 @@ SUITE(pipeline_d) {
     RUN_TEST(pipeline_rust_call_never_binds_another_language);
     RUN_TEST(pipeline_rust_call_never_binds_another_language_parallel);
     RUN_TEST(pipeline_rust_turbofish_call_extraction);
+    RUN_TEST(pipeline_rust_call_of_macro_named_fn);
+    RUN_TEST(pipeline_rust_call_of_macro_named_fn_parallel);
     RUN_TEST(pipeline_rust_grouped_import_resolves_assoc_call_issue2922);
     RUN_TEST(pipeline_rust_assoc_call_never_binds_free_namesake);
     RUN_TEST(pipeline_rust_assoc_call_never_binds_free_namesake_parallel);

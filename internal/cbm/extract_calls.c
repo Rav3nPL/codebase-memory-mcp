@@ -7154,13 +7154,32 @@ static CBMPrimaryCalleeSelection select_primary_callee(CBMExtractCtx *ctx, TSNod
     return selection;
 }
 
-static bool primary_callee_name_is_allowed(const CBMExtractCtx *ctx,
+/* rust_keywords also lists macro and attribute names, which a `fn` may legally take. */
+static bool rust_is_macro_or_attribute_name(const char *name) {
+    static const char *const names[] = {
+        "println", "eprintln", "format",        "write",     "writeln",   "print",
+        "eprint",  "panic",    "assert",        "assert_eq", "assert_ne", "debug_assert",
+        "todo",    "cfg",      "unimplemented", "derive",    "test",      "allow",
+        "deny",    "warn",     "forbid",        "deprecated"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strcmp(name, names[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool primary_callee_name_is_allowed(const CBMExtractCtx *ctx, TSNode call,
                                            const CBMPrimaryCalleeSelection *callee) {
     if (!callee->name || !callee->name[0]) {
         return false;
     }
     if (!cbm_is_keyword(callee->name, ctx->language) ||
         cbm_is_resolvable_builtin(callee->name, ctx->language)) {
+        return true;
+    }
+    if (ctx->language == CBM_LANG_RUST && strcmp(ts_node_type(call), "call_expression") == 0 &&
+        rust_is_macro_or_attribute_name(callee->name)) {
         return true;
     }
     /* CSS function names occupy a grammar-proven callable role. Generic keyword
@@ -7566,7 +7585,7 @@ CBMInvocationDescriptor handle_calls(CBMExtractCtx *ctx, TSNode node, const CBML
         CBMPrimaryCalleeSelection callee = select_primary_callee(ctx, node, state);
         // Keyword-filter callees, but keep builtins we mint a node for (len, str,
         // ...) so the LSP-resolved builtin call still forms a CALLS edge.
-        if (primary_callee_name_is_allowed(ctx, &callee)) {
+        if (primary_callee_name_is_allowed(ctx, node, &callee)) {
             CBMCall call = {0};
             /* VB.NET receiver-type evidence lives in the file result's side
              * array (CBMVbCallReceiver), not in the record — pushed together
