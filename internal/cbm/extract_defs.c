@@ -5171,6 +5171,39 @@ static bool rust_def_is_test(const char *const *decorators) {
     return false;
 }
 
+/* #[cfg(test)] or a cfg(all(..)) that requires test; any() and not() also build in production. */
+static bool rust_attr_is_cfg_test(const char *attr) {
+    char flat[CBM_SZ_256];
+    size_t n = 0;
+    for (const char *p = attr; p && *p && n + 1 < sizeof(flat); p++) {
+        if (!isspace((unsigned char)*p)) {
+            flat[n++] = *p;
+        }
+    }
+    flat[n] = '\0';
+    return strcmp(flat, "#[cfg(test)]") == 0 ||
+           (strncmp(flat, "#[cfg(all(", strlen("#[cfg(all(")) == 0 &&
+            (strstr(flat, "(all(test,") || strstr(flat, ",test))]")));
+}
+
+/* Whether `node` or an enclosing item carries cfg(test). */
+static bool rust_in_cfg_test(CBMArena *a, TSNode node, const char *source) {
+    for (; !ts_node_is_null(node); node = ts_node_parent(node)) {
+        for (TSNode s = ts_node_prev_named_sibling(node); !ts_node_is_null(s);
+             s = ts_node_prev_named_sibling(s)) {
+            const char *kind = ts_node_type(s);
+            if (strcmp(kind, "attribute_item") == 0) {
+                if (rust_attr_is_cfg_test(cbm_node_text(a, s, source))) {
+                    return true;
+                }
+            } else if (strcmp(kind, "line_comment") != 0 && strcmp(kind, "block_comment") != 0) {
+                break;
+            }
+        }
+    }
+    return false;
+}
+
 // Extract base class name text from a single base_class child node.
 static char *extract_cpp_base_text(CBMArena *a, TSNode bc, const char *source) {
     const char *bk = ts_node_type(bc);
@@ -10508,7 +10541,7 @@ static void extract_func_def(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec 
     // now; the old per-twin `f#cfg(...)` QNs left the bodies' calls without a
     // source node (calls are scoped to the plain QN).
     if (ctx->language == CBM_LANG_RUST) {
-        def.is_test = rust_def_is_test(def.decorators);
+        def.is_test = rust_def_is_test(def.decorators) || rust_in_cfg_test(a, node, ctx->source);
         if (strcmp(def.label, "Function") == 0) {
             def_set_type_params(a, &def, rust_declared_type_params(a, node, ctx->source));
         }
@@ -13779,6 +13812,7 @@ static void extract_rust_impl(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec
         def.file_path = ctx->rel_path;
         def.parent_class = type_qn;
         def.impl_trait = impl_trait;
+        def.is_test = rust_in_cfg_test(a, child, ctx->source);
         def.start_line = ts_node_start_point(child).row + TS_LINE_OFFSET;
         def.end_line = ts_node_end_point(child).row + TS_LINE_OFFSET;
         def.is_exported = cbm_is_exported(name, ctx->language);

@@ -19460,6 +19460,47 @@ TEST(walk_defs_no_truncation_over_4096_issue668) {
  * Suite
  * ═══════════════════════════════════════════════════════════════════ */
 
+TEST(extract_rust_cfg_test_scope_marks_is_test) {
+    CBMFileResult *r = extract("struct S;\n"
+                               "#[cfg(not(test))]\nmod prod { fn p_not() {} }\n"
+                               "#[cfg(any(test, unix))]\nmod any_of { fn p_any() {} }\n"
+                               "#[cfg(all(unix, not(test)))]\nmod none { fn p_all_not() {} }\n"
+                               "mod plain { fn p_plain() {} }\n"
+                               "#[cfg(test)]\n// why\n#[allow(unused)]\n"
+                               "mod tests {\n"
+                               "    fn t_helper() {}\n"
+                               "    mod deeper { fn t_deep() {} }\n"
+                               "    impl super::S { fn t_method() {} }\n"
+                               "}\n"
+                               "#[cfg(all(test, unix))]\nmod both { fn t_both() {} }\n"
+                               "#[cfg(test)]\nfn t_free() {}\n"
+                               "#[cfg(test)]\nimpl S { fn t_impl() {} }\n"
+                               "fn p_after() {}\n",
+                               CBM_LANG_RUST, "t", "src/lib.rs");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    int tests = 0;
+    int others = 0;
+    int wrong = 0;
+    for (int i = 0; i < r->defs.count; i++) {
+        const CBMDefinition *def = &r->defs.items[i];
+        if (!def->name || (strncmp(def->name, "t_", 2) != 0 && strncmp(def->name, "p_", 2) != 0))
+            continue;
+        bool want = def->name[0] == 't';
+        tests += want;
+        others += !want;
+        if (def->is_test != want) {
+            printf("\n  %s: is_test %d\n", def->name, def->is_test);
+            wrong++;
+        }
+    }
+    cbm_free_result(r);
+    ASSERT_EQ(tests, 6);
+    ASSERT_EQ(others, 5);
+    ASSERT_EQ(wrong, 0);
+    PASS();
+}
+
 /* Rust: inline #[test]/#[tokio::test] functions must be marked is_test so the
  * store.c `is_test != 1` filter excludes them from graph context. Detection is
  * otherwise file-path-based (cbm_is_test_file), so test fns in a regular .rs
@@ -27196,6 +27237,7 @@ SUITE(extraction) {
     RUN_TEST(extract_c_fname_macro_definitions_stay_distinct_issue1957);
     RUN_TEST(walk_defs_no_truncation_over_4096_issue668);
     RUN_TEST(extract_rust_test_attr_marks_is_test_issue855);
+    RUN_TEST(extract_rust_cfg_test_scope_marks_is_test);
     RUN_TEST(extract_c_test_dir_marks_is_test_issue1294);
     RUN_TEST(extract_python_method_test_dir_marks_is_test_issue1294);
     RUN_TEST(docstring_utf8_truncation_boundary_issue1017);
