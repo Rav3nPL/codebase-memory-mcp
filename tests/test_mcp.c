@@ -9915,6 +9915,62 @@ TEST(tool_trace_default_includes_call_reference) {
     PASS();
 }
 
+/* Past the edge-data cap a row's relation is unknown, and rows are still complete. */
+TEST(tool_trace_via_is_unknown_when_edge_data_saturates) {
+    enum { HUBS = 76 };
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    cbm_mcp_server_set_project(srv, "tom");
+    ASSERT_EQ(cbm_store_upsert_project(store, "tom", "/tmp/trace-sat"), CBM_STORE_OK);
+    int64_t ids[HUBS + 2];
+    for (int i = 0; i < HUBS + 2; i++) {
+        char name[32];
+        char qn[48];
+        (void)snprintf(name, sizeof(name), "satQz%d", i);
+        (void)snprintf(qn, sizeof(qn), "tom.a.%s", name);
+        cbm_node_t node = {.project = "tom",
+                           .label = "Function",
+                           .name = name,
+                           .qualified_name = qn,
+                           .file_path = "a.src",
+                           .start_line = i + 1,
+                           .end_line = i + 1};
+        ids[i] = cbm_store_upsert_node(store, &node);
+    }
+    /* ids[0] is the root; the last node is only referenced. */
+    for (int i = 0; i <= HUBS; i++) {
+        for (int j = 1; j <= HUBS; j++) {
+            if (i == j) {
+                continue;
+            }
+            cbm_edge_t call = {
+                .project = "tom", .source_id = ids[i], .target_id = ids[j], .type = "CALLS"};
+            ASSERT_GT(cbm_store_insert_edge(store, &call), 0);
+        }
+    }
+    cbm_edge_t ref = {.project = "tom",
+                      .source_id = ids[0],
+                      .target_id = ids[HUBS + 1],
+                      .type = "CALL_REFERENCE"};
+    ASSERT_GT(cbm_store_insert_edge(store, &ref), 0);
+
+    char *response = cbm_mcp_handle_tool(
+        srv, "trace_path",
+        "{\"project\":\"tom\",\"function_name\":\"satQz0\",\"direction\":\"outbound\","
+        "\"limit\":500,\"max_output_tokens\":30000,\"format\":\"json\"}");
+    char *text = extract_text_content(response);
+    free(response);
+    ASSERT_NOT_NULL(text);
+    ASSERT_NOT_NULL(strstr(text, "\"?\""));
+    ASSERT_NULL(strstr(text, "\"reference\""));
+    ASSERT_NULL(strstr(text, "edge_data_limit"));
+    ASSERT_NULL(strstr(text, "\"truncated\":true"));
+    free(text);
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 /* #3472: unresolved_calls detail lists every call site; the default reply must
  * summarize it, and only full diagnostics may return it raw. */
 TEST(tool_check_index_coverage_summarizes_unresolved_calls_issue3472) {
@@ -36687,6 +36743,7 @@ SUITE(mcp) {
     RUN_TEST(tool_check_index_coverage_reports_truncation_marker_issue963);
     RUN_TEST(tool_check_index_coverage_summarizes_unresolved_calls_issue3472);
     RUN_TEST(tool_trace_default_includes_call_reference);
+    RUN_TEST(tool_trace_via_is_unknown_when_edge_data_saturates);
     RUN_TEST(tool_check_index_coverage_reports_paths_scopes_and_ranges);
     RUN_TEST(tool_check_index_coverage_pages_exact_paths_and_restores_raw_diagnostics);
     RUN_TEST(tool_check_index_coverage_preserves_multiple_scope_labels);
