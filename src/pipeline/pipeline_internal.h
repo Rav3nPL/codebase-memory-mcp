@@ -3135,8 +3135,13 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *  109: Rust: calls in a direct macro_rules! expansion carry the invocation's site
  *      when the name's only arm has an empty pattern (rust_lsp.c). An index built
  *      without this misses those edges, so it rebuilds once on upgrade.
+ *  110: Rust: a call in an unsited macro_rules! body is recorded unresolved, so its
+ *      callee's callers read "unknown" (rust_lsp.c); an item under #[cfg(test)] is a
+ *      test (extract_defs.c); #[derive] binds no project function (pass_semantic.c,
+ *      pass_parallel.c). An index built without this holds the old answers for its
+ *      unchanged files, so it rebuilds once on upgrade.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 112 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 110 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;

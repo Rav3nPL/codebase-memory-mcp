@@ -13583,7 +13583,10 @@ static void trace_coverage_query_candidate(const char *key, void *value, void *u
                         query->match->store, query->match->project, target->name,
                         &query->match->unresolved_in) == CBM_STORE_OK;
     }
-    if (query->ok && !query->match->unresolved_in && target->name && target->name[0]) {
+    /* Only a Rust macro body writes these rows. */
+    const char *ext = target->file_path ? strrchr(target->file_path, '.') : NULL;
+    if (query->ok && !query->match->unresolved_in && ext && strcmp(ext, ".rs") == 0 &&
+        target->name && target->name[0]) {
         query->ok = cbm_store_unresolved_macro_leaf(query->match->store, query->match->project,
                                                     target->name,
                                                     &query->match->unresolved_in) == CBM_STORE_OK;

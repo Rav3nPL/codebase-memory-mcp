@@ -15374,6 +15374,17 @@ TEST(tool_trace_path_inbound_is_unknown_for_a_call_in_an_unsited_macro_body) {
     char *saved_copy = saved ? strdup(saved) : NULL;
     cbm_setenv("CBM_CACHE_DIR", cache, 1);
     ASSERT_EQ(th_write_file(TH_PATH(tmp, "other.rs"), "pub fn far() {}\n"), 0);
+    ASSERT_EQ(th_write_file(TH_PATH(tmp, "twin.py"), "def twin():\n    pass\n"), 0);
+    /* Method and `Type::` calls name no project function; a char literal ends where it ends. */
+    ASSERT_EQ(th_write_file(TH_PATH(tmp, "quals.rs"),
+                            "fn push() {}\nfn new() {}\nfn kept() {}\nfn ranged() -> u8 { 0 }\n"
+                            "fn after_char() {}\n"
+                            "macro_rules! quals { ($v:ident) => {{ $v.push(1); $v . push(2); "
+                            "Vec::<u8>::new(); Foo :: new(); deep::kept(); "
+                            "for _ in 0..ranged() {} let _ = ('\\\"', '\\''); after_char(); "
+                            "twin(); }} }\n"
+                            "fn go(mut v: Vec<u8>) { quals!(v); }\n"),
+              0);
     ASSERT_EQ(th_write_file(TH_PATH(tmp, "lib.rs"),
                             "mod other;\nuse other::far;\n"
                             "fn helper() {}\nfn armed() {}\nfn inner_only() {}\n"
@@ -15407,7 +15418,10 @@ TEST(tool_trace_path_inbound_is_unknown_for_a_call_in_an_unsited_macro_body) {
     } want[] = {{"helper", "0", "unknown"}, {"far", "0", "unknown"},  {"armed", "0", "unknown"},
                 {"inner_only", "0", "unknown"}, {"sited", "1", "eq"}, {"quoted", "0", "eq"},
                 {"dormant", "0", "eq"},         {"lonely", "0", "eq"},
-                {"defined", "0", "eq"},         {"meta", "0", "eq"}};
+                {"defined", "0", "eq"},         {"meta", "0", "eq"},
+                {"push", "0", "eq"},            {"new", "0", "eq"},
+                {"kept", "0", "unknown"},       {"ranged", "0", "unknown"},
+                {"after_char", "0", "unknown"}, {"twin", "0", "eq"}};
     int mismatches = 0;
     for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
         snprintf(args, sizeof(args),

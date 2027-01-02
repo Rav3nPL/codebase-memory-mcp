@@ -5183,7 +5183,8 @@ static bool rust_attr_is_cfg_test(const char *attr) {
     flat[n] = '\0';
     return strcmp(flat, "#[cfg(test)]") == 0 ||
            (strncmp(flat, "#[cfg(all(", strlen("#[cfg(all(")) == 0 &&
-            (strstr(flat, "(all(test,") || strstr(flat, ",test))]")));
+            (strncmp(flat, "#[cfg(all(test,", strlen("#[cfg(all(test,")) == 0 ||
+             strstr(flat, ",test))]")));
 }
 
 /* Whether `node` or an enclosing item carries cfg(test). */

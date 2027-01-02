@@ -2369,12 +2369,12 @@ const CBMType *rust_eval_expr_type(RustLSPContext *ctx, TSNode node) {
                                 /* The closure makes another item; its type is not known here. */
                                 return cbm_type_template(ctx->arena, "core.iter.Iterator", NULL, 0);
                             }
-                            if (strcmp(mname, "filter") == 0 || strcmp(mname, "take") == 0 ||
-                                strcmp(mname, "skip") == 0 || strcmp(mname, "rev") == 0 ||
-                                strcmp(mname, "cloned") == 0 || strcmp(mname, "copied") == 0 ||
-                                strcmp(mname, "step_by") == 0 || strcmp(mname, "fuse") == 0 ||
-                                strcmp(mname, "peekable") == 0 || strcmp(mname, "by_ref") == 0 ||
-                                strcmp(mname, "take_while") == 0 ||
+                            if (strcmp(mname, "filter") == 0 ||
+                                strcmp(mname, "take") == 0 || strcmp(mname, "skip") == 0 ||
+                                strcmp(mname, "rev") == 0 || strcmp(mname, "cloned") == 0 ||
+                                strcmp(mname, "copied") == 0 || strcmp(mname, "step_by") == 0 ||
+                                strcmp(mname, "fuse") == 0 || strcmp(mname, "peekable") == 0 ||
+                                strcmp(mname, "by_ref") == 0 || strcmp(mname, "take_while") == 0 ||
                                 strcmp(mname, "skip_while") == 0 || strcmp(mname, "inspect") == 0) {
                                 return base; /* preserves Iterator<Item> */
                             }
@@ -4160,8 +4160,7 @@ extern const TSLanguage *tree_sitter_rust(void);
  * another file or block-local definition that could shadow it. */
 static bool rust_macro_may_be_sited(RustLSPContext *ctx, const char *mname,
                                     const RustMacroRule *visible, TSNode invocation) {
-    if (ctx->source != ctx->root_source || visible->conditional || !visible->pattern_text ||
-        !visible->transcriber_text ||
+    if (ctx->source != ctx->root_source || visible->conditional || !visible->pattern_text || !visible->transcriber_text ||
         macro_skip_ws(visible->pattern_text, visible->pattern_len, 0) != visible->pattern_len ||
         strstr(ctx->source, "macro_use"))
         return false;
@@ -4208,12 +4207,32 @@ static int rust_skip_literal(const char *s, int n, int i) {
         i++;
     } else if (s[i] == '\'' && i + 2 < n && s[i + 1] != '\\' && s[i + 2] == '\'') {
         i += 3;
+    } else if (s[i] == '\'' && i + 2 < n && s[i + 1] == '\\') {
+        for (i += 3; i < n && s[i] != '\''; i++) {}
+        i++;
     }
     return i;
 }
 
 static bool rust_macro_ident_char(char c) {
     return isalnum((unsigned char)c) || c == '_';
+}
+
+/* A method or a `Type::name` call names no project function. */
+static bool rust_macro_name_is_member(const char *s, int i) {
+    while (i > 0 && isspace((unsigned char)s[i - 1]))
+        i--;
+    if (i > 0 && s[i - 1] == '.')
+        return i < 2 || s[i - 2] != '.'; /* `..name(` is a range bound */
+    if (i < 2 || s[i - 1] != ':' || s[i - 2] != ':')
+        return false;
+    for (i -= 2; i > 0 && isspace((unsigned char)s[i - 1]); i--) {}
+    if (i > 0 && s[i - 1] == '>')
+        return true;
+    int end = i;
+    while (i > 0 && rust_macro_ident_char(s[i - 1]))
+        i--;
+    return i < end && isupper((unsigned char)s[i]);
 }
 
 /* An unsited expansion makes no edge; these records keep its callees' callers "unknown". */
@@ -4252,7 +4271,7 @@ static void rust_note_macro_calls(RustLSPContext *ctx, const RustMacroRule *visi
                 next = macro_skip_ws(s, n, next + 1);
             }
             if (name && next < n && s[next] == '(' && !defines &&
-                (start == 0 || s[start - 1] != '$'))
+                (start == 0 || s[start - 1] != '$') && !rust_macro_name_is_member(s, start))
                 rust_emit_unresolved_call(ctx, name, "rust_macro_transcriber");
             defines = name && strcmp(name, "fn") == 0;
         }
@@ -4270,7 +4289,8 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     RustMacroRule *visible = rust_visible_macro_definition(ctx, mname, invocation);
     if (!visible)
         return;
-    if (!rust_macro_may_be_sited(ctx, mname, visible, invocation))
+    bool may_be_sited = rust_macro_may_be_sited(ctx, mname, visible, invocation);
+    if (!may_be_sited)
         rust_note_macro_calls(ctx, visible, invocation);
 
     /* Try each rule from the lexically selected definition until one matches;
@@ -4347,7 +4367,7 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     if (tree) {
         ctx->macro_expand_depth++;
         /* Nested expansions get no site, not even the enclosing one. */
-        bool sited = rust_macro_may_be_sited(ctx, mname, visible, invocation);
+        bool sited = may_be_sited;
         uint32_t saved_site_start = ctx->macro_site_start_byte;
         uint32_t saved_site_end = ctx->macro_site_end_byte;
         ctx->macro_site_start_byte = sited ? ts_node_start_byte(invocation) : 0;

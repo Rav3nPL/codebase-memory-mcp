@@ -19466,6 +19466,7 @@ TEST(extract_rust_cfg_test_scope_marks_is_test) {
                                "#[cfg(any(test, unix))]\nmod any_of { fn p_any() {} }\n"
                                "#[cfg(all(unix, not(test)))]\nmod none { fn p_all_not() {} }\n"
                                "mod plain { fn p_plain() {} }\n"
+                               "#[cfg(all(unix, not(all(test, windows))))]\nfn p_nested() {}\n"
                                "#[cfg(test)]\n// why\n#[allow(unused)]\n"
                                "mod tests {\n"
                                "    fn t_helper() {}\n"
@@ -19496,7 +19497,7 @@ TEST(extract_rust_cfg_test_scope_marks_is_test) {
     }
     cbm_free_result(r);
     ASSERT_EQ(tests, 6);
-    ASSERT_EQ(others, 5);
+    ASSERT_EQ(others, 6);
     ASSERT_EQ(wrong, 0);
     PASS();
 }
