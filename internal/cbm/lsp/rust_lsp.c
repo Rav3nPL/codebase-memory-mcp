@@ -44,6 +44,7 @@
 
 /* Forward declarations for early callers in the file. */
 static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node);
+static void rust_resolve_callable_argument_references(RustLSPContext *ctx, TSNode arguments);
 static void rust_emit_resolved_call(RustLSPContext *ctx, const char *callee_qn,
                                     const char *strategy, float confidence);
 static void rust_inject_syn_call(RustLSPContext *ctx, const char *callee_qn);
@@ -4198,6 +4199,21 @@ static bool rust_macro_may_be_sited(RustLSPContext *ctx, const char *mname,
     return true;
 }
 
+/* Locate a macro_invocation's `token_tree` child (grammar has no `arguments` field). */
+static TSNode rust_macro_token_tree(TSNode invocation) {
+    TSNode args_tt = {0};
+    if (ts_node_is_null(invocation))
+        return args_tt;
+    uint32_t inc = ts_node_child_count(invocation);
+    for (uint32_t i = 0; i < inc; i++) {
+        TSNode c = ts_node_child(invocation, i);
+        if (!ts_node_is_null(c) && strcmp(ts_node_type(c), "token_tree") == 0) {
+            return c;
+        }
+    }
+    return args_tt;
+}
+
 /* One past the comment, string or char literal at `i`, else `i`. */
 static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNode invocation) {
     if (!ctx || !mname || !ctx->macro_rules_arr)
@@ -4220,7 +4236,7 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
     const char *inv_args = NULL;
     int inv_args_len = 0;
     if (!ts_node_is_null(invocation)) {
-        TSNode args_tt = ts_node_child_by_field_name(invocation, "arguments", 9);
+        TSNode args_tt = rust_macro_token_tree(invocation);
         if (!ts_node_is_null(args_tt)) {
             char *at = cbm_node_text(ctx->arena, args_tt, ctx->source);
             if (at) {
@@ -4351,7 +4367,8 @@ static void rust_expand_user_macro(RustLSPContext *ctx, const char *mname, TSNod
 #define CBM_RUST_MACRO_RHS_CAP 64
 
 static void rust_walk_macro_args_tree(RustLSPContext *ctx, TSNode root, char *wrapped,
-                                      uint32_t inner_start, int inner_len, size_t prefix_len) {
+                                      uint32_t inner_start, int inner_len, size_t prefix_len,
+                                      bool refs_only) {
     ctx->macro_expand_depth++;
     uint32_t rnc = ts_node_child_count(root);
     for (uint32_t i = 0; i < rnc; i++) {
@@ -4385,9 +4402,22 @@ static void rust_walk_macro_args_tree(RustLSPContext *ctx, TSNode root, char *wr
         /* The syntactic extractor never produced call nodes for these
          * macro-hidden expressions, so resolved_calls emitted here have
          * no CBMCall to pair with. Inject matching synthetic calls. */
-        ctx->inject_syn_calls++;
-        rust_resolve_calls_in_node(ctx, body);
-        ctx->inject_syn_calls--;
+        TSNode stmt = ts_node_named_child(body, 0);
+        if (!ts_node_is_null(stmt) && strcmp(ts_node_type(stmt), "let_declaration") == 0) {
+            TSNode init = ts_node_child_by_field_name(stmt, "value", 5);
+            if (!ts_node_is_null(init)) {
+                const char *ik = ts_node_type(init);
+                if (strcmp(ik, "parenthesized_expression") == 0 ||
+                    strcmp(ik, "tuple_expression") == 0 || strcmp(ik, "array_expression") == 0) {
+                    rust_resolve_callable_argument_references(ctx, init);
+                }
+            }
+        }
+        if (!refs_only) {
+            ctx->inject_syn_calls++;
+            rust_resolve_calls_in_node(ctx, body);
+            ctx->inject_syn_calls--;
+        }
         ctx->source = saved_source;
         ctx->source_len = saved_len;
         ctx->site_map_active = saved_map_active;
@@ -4402,7 +4432,8 @@ static void rust_walk_macro_args_tree(RustLSPContext *ctx, TSNode root, char *wr
  * (e.g. `t!("k", {"fee" => format_val(x.max_fee())})`) and re-parse each
  * fragment that parses cleanly. */
 static void rust_resolve_macro_dsl_rhs(RustLSPContext *ctx, TSParser *parser, const char *arg_text,
-                                       int inner_len, uint32_t inner_start, const char *prefix) {
+                                       int inner_len, uint32_t inner_start, const char *prefix,
+                                       bool refs_only) {
     size_t prefix_len = strlen(prefix);
     bool in_str = false;
     int seen = 0;
@@ -4457,7 +4488,7 @@ static void rust_resolve_macro_dsl_rhs(RustLSPContext *ctx, TSParser *parser, co
                 TSNode rhs_root = ts_tree_root_node(rhs_tree);
                 if (!ts_node_has_error(rhs_root)) {
                     rust_walk_macro_args_tree(ctx, rhs_root, wrapped, inner_start + (uint32_t)start,
-                                              frag_len, prefix_len);
+                                              frag_len, prefix_len, refs_only);
                 }
                 ts_tree_delete(rhs_tree);
             }
@@ -4466,23 +4497,14 @@ static void rust_resolve_macro_dsl_rhs(RustLSPContext *ctx, TSParser *parser, co
     }
 }
 
-static void rust_resolve_macro_arg_exprs(RustLSPContext *ctx, TSNode invocation, bool array) {
+static void rust_resolve_macro_arg_exprs(RustLSPContext *ctx, TSNode invocation, bool array,
+                                         bool refs_only) {
     if (!ctx || ts_node_is_null(invocation))
         return;
     if (ctx->macro_expand_depth >= 8)
         return;
 
-    /* The grammar exposes the argument list as a `token_tree` child rather
-     * than via an `arguments` field, so locate it by node type. */
-    TSNode args_tt = {0};
-    uint32_t inc = ts_node_child_count(invocation);
-    for (uint32_t i = 0; i < inc; i++) {
-        TSNode c = ts_node_child(invocation, i);
-        if (!ts_node_is_null(c) && strcmp(ts_node_type(c), "token_tree") == 0) {
-            args_tt = c;
-            break;
-        }
-    }
+    TSNode args_tt = rust_macro_token_tree(invocation);
     if (ts_node_is_null(args_tt))
         return;
     char *at = cbm_node_text(ctx->arena, args_tt, ctx->source);
@@ -4539,10 +4561,10 @@ static void rust_resolve_macro_arg_exprs(RustLSPContext *ctx, TSNode invocation,
          * `t!("k", {"fee" => fmt_fn(x.max_fee())})`. */
         if (!ts_node_has_error(root)) {
             rust_walk_macro_args_tree(ctx, root, wrapped, inner_start, inner_len,
-                                      strlen(macro_arg_prefix));
+                                      strlen(macro_arg_prefix), refs_only);
         } else {
             rust_resolve_macro_dsl_rhs(ctx, parser, arg_text, inner_len, inner_start,
-                                       macro_arg_prefix);
+                                       macro_arg_prefix, refs_only);
         }
         ts_tree_delete(tree);
     }
@@ -5033,10 +5055,17 @@ static void rust_resolve_callable_argument_references(RustLSPContext *ctx, TSNod
         if (!target) {
             continue;
         }
+        TSNode site_node = value;
+        if (ctx->site_map_active && strcmp(ts_node_type(value), "scoped_identifier") == 0) {
+            TSNode term = ts_node_child_by_field_name(value, "name", 4);
+            if (!ts_node_is_null(term)) {
+                site_node = term;
+            }
+        }
         uint32_t start = 0;
         uint32_t end = 0;
-        if (!rust_map_source_range(ctx, ts_node_start_byte(value), ts_node_end_byte(value), &start,
-                                   &end)) {
+        if (!rust_map_source_range(ctx, ts_node_start_byte(site_node), ts_node_end_byte(site_node),
+                                   &start, &end)) {
             continue;
         }
         CBMResolvedCall reference = {
@@ -5860,6 +5889,9 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
                  * built-in argument grammar or canonical std path. */
                 if (rust_has_visible_macro_definition(ctx, mname, node)) {
                     rust_expand_user_macro(ctx, mname, node);
+                    if (ctx->source == ctx->root_source || ctx->site_map_active) {
+                        rust_resolve_macro_arg_exprs(ctx, node, false, true);
+                    }
                 } else {
                     /* For known std macros emit a synthetic call under their
                      * canonical paths so trace tools can see the dependency. */
@@ -5868,7 +5900,7 @@ static void rust_resolve_calls_in_node(RustLSPContext *ctx, TSNode node) {
                      * invocation without an in-file macro_rules! definition —
                      * covers std macros as well as external/proc/DSL macros
                      * whose calls are hidden inside tree-sitter's token_tree. */
-                    rust_resolve_macro_arg_exprs(ctx, node, strcmp(mname, "vec") == 0);
+                    rust_resolve_macro_arg_exprs(ctx, node, strcmp(mname, "vec") == 0, false);
                     if (strcmp(mname, "println") == 0 || strcmp(mname, "eprintln") == 0 ||
                         strcmp(mname, "print") == 0 || strcmp(mname, "eprint") == 0 ||
                         strcmp(mname, "format") == 0 || strcmp(mname, "write") == 0 ||

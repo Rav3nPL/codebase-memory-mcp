@@ -1866,6 +1866,95 @@ static TSNode paren_wrapped_direct_argument_site(TSNode node, TSNode parent, TST
     return is_direct_argument_value_walk(site, state) ? site : (TSNode){0};
 }
 
+static TSNode token_tree_adjacent_non_extra(TSNode node, WalkState *state, bool forward) {
+    TSTreeCursor *cursor = reset_occurrence_cursor(state, node);
+    if (cursor) {
+        while (forward ? ts_tree_cursor_goto_next_sibling(cursor)
+                       : ts_tree_cursor_goto_previous_sibling(cursor)) {
+            TSNode sib = ts_tree_cursor_current_node(cursor);
+            if (!ts_node_is_extra(sib))
+                return sib;
+        }
+        return (TSNode){0};
+    }
+    usage_slow_parent_fallback_test_note();
+    for (TSNode sib = forward ? ts_node_next_sibling(node) : ts_node_prev_sibling(node);
+         !ts_node_is_null(sib);
+         sib = forward ? ts_node_next_sibling(sib) : ts_node_prev_sibling(sib)) {
+        if (!ts_node_is_extra(sib))
+            return sib;
+    }
+    return (TSNode){0};
+}
+
+/* Rust macro invocations expose arguments as a `token_tree`. Recognize bare
+ * or path-terminal identifiers in argument position inside `macro_invocation`
+ * (or nested call-argument `(...)` such as `m!(apply(show))`), excluding field
+ * reads (`x.show`), struct keys (`show: 1`), calls (`show()`), and macro
+ * invocations (`show!()`). */
+static TSNode rust_macro_arg_callable_site(CBMExtractCtx *ctx, TSNode node, TSNode parent,
+                                           WalkState *state) {
+    if (ts_node_is_null(parent) || strcmp(ts_node_type(parent), "token_tree") != 0)
+        return (TSNode){0};
+    TSNode prev = token_tree_adjacent_non_extra(node, state, false);
+    TSNode next = token_tree_adjacent_non_extra(node, state, true);
+    if (ts_node_is_null(prev) || ts_node_is_null(next))
+        return (TSNode){0};
+    const char *pk = ts_node_type(prev);
+    const char *nk = ts_node_type(next);
+    bool valid_prev = strcmp(pk, "(") == 0 || strcmp(pk, "[") == 0 || strcmp(pk, "{") == 0 ||
+                      strcmp(pk, ",") == 0 || strcmp(pk, "::") == 0;
+    bool valid_next = strcmp(nk, ")") == 0 || strcmp(nk, "]") == 0 || strcmp(nk, "}") == 0 ||
+                      strcmp(nk, ",") == 0 || strcmp(nk, ";") == 0;
+    if (!valid_prev || !valid_next)
+        return (TSNode){0};
+
+    TSTreeCursor *cursor = reset_occurrence_cursor(state, node);
+    TSNode tt = parent;
+    if (cursor && !ts_tree_cursor_goto_parent(cursor))
+        return (TSNode){0};
+    for (int depth = 0; depth < 8 && !ts_node_is_null(tt); depth++) {
+        TSNode tt_prev = {0}, gp = {0};
+        if (cursor) {
+            while (ts_tree_cursor_goto_previous_sibling(cursor)) {
+                TSNode sib = ts_tree_cursor_current_node(cursor);
+                if (!ts_node_is_extra(sib)) {
+                    tt_prev = sib;
+                    break;
+                }
+            }
+            if (!ts_tree_cursor_goto_parent(cursor))
+                return (TSNode){0};
+            gp = ts_tree_cursor_current_node(cursor);
+        } else {
+            usage_slow_parent_fallback_test_note();
+            tt_prev = token_tree_adjacent_non_extra(tt, NULL, false);
+            gp = ts_node_parent(tt);
+        }
+        if (ts_node_is_null(gp))
+            return (TSNode){0};
+        const char *gpk = ts_node_type(gp);
+        if (strcmp(gpk, "macro_invocation") == 0)
+            return node;
+        if (strcmp(gpk, "token_tree") != 0)
+            return (TSNode){0};
+        uint32_t tt_start = ts_node_start_byte(tt);
+        if (tt_start >= (uint32_t)ctx->source_len || ctx->source[tt_start] != '(' ||
+            ts_node_is_null(tt_prev))
+            return (TSNode){0};
+        const char *tpk = ts_node_type(tt_prev);
+        if (strcmp(tpk, "identifier") == 0) {
+            char *kw = cbm_node_text(ctx->arena, tt_prev, ctx->source);
+            if (!kw || cbm_is_keyword(kw, CBM_LANG_RUST))
+                return (TSNode){0};
+        } else if (strcmp(tpk, ">") != 0) {
+            return (TSNode){0};
+        }
+        tt = gp;
+    }
+    return (TSNode){0};
+}
+
 static TSNode call_reference_candidate_site(CBMExtractCtx *ctx, TSNode node, const char *name,
                                             WalkState *state) {
     if (!ctx || !name || !language_may_stamp_exact_callable_value_candidate(ctx->language)) {
@@ -1950,6 +2039,12 @@ static TSNode call_reference_candidate_site(CBMExtractCtx *ctx, TSNode node, con
     }
     if (is_direct_argument_value_walk(node, state)) {
         return node;
+    }
+    if (ctx->language == CBM_LANG_RUST && strcmp(kind, "identifier") == 0) {
+        TSNode macro_site = rust_macro_arg_callable_site(ctx, node, parent, state);
+        if (!ts_node_is_null(macro_site)) {
+            return macro_site;
+        }
     }
     /* `f((handler))` passes handler just as directly as `f(handler)`. The
      * semantic row is recorded on the outermost parenthesised wrapper -- the

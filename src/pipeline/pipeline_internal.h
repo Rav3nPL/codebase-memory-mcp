@@ -3145,8 +3145,10 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      unchanged files, so it rebuilds once on upgrade.
  *  111: Rust: is_exported follows `pub`, a name-only guess binds no private method from
  *      outside its module, and a call of a fn named like a macro is extracted.
+ *  112: Rust: function-as-macro-argument emits CALL_REFERENCE edges (extract_usages.c,
+ *      rust_lsp.c).
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 111 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 112 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;

@@ -8936,6 +8936,125 @@ TEST(pipeline_call_reference_sequential_parallel_edge_set_parity) {
     PASS();
 }
 
+/* Rust macro argument callable references: sequential and parallel parity across
+ * happy, negative, and edge cases. */
+TEST(pipeline_rust_macro_arg_call_reference_seq_par_parity) {
+    static const char *const ref_callers[] = {
+        "macParenCaller", "macTupleCaller",  "macBracketCaller", "macExprCaller",
+        "macIdentCaller", "macRepeatCaller", "macNestedCaller"};
+    enum { ref_count = (int)(sizeof(ref_callers) / sizeof(ref_callers[0])) };
+    static const char *const neg_callers[] = {"macShadowCaller", "macStructCaller",
+                                              "macFieldCaller", "macDslCaller",
+                                              "macDirectCallCaller"};
+    enum { neg_count = (int)(sizeof(neg_callers) / sizeof(neg_callers[0])) };
+
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_rust_macro_ref_XXXXXX");
+    if (!cbm_mkdtemp(tmp)) {
+        FAIL("tmpdir");
+    }
+
+    write_temp_file(tmp, "sub.rs", "pub fn subMacroTarget() {}\n");
+    write_temp_file(tmp, "main.rs",
+                    "mod sub;\n"
+                    "struct S { macroRefTarget: i32 }\n"
+                    "fn macroRefTarget() {}\n"
+                    "fn macroApply(_f: fn()) {}\n"
+                    "macro_rules! local_expr { ($f:expr) => { macroApply($f) }; }\n"
+                    "macro_rules! local_ident { ($f:ident) => { $f() }; }\n"
+                    "fn macParenCaller() { ext!(macroRefTarget); }\n"
+                    "fn macTupleCaller() { ext!(1, macroRefTarget); }\n"
+                    "fn macBracketCaller() { ext![macroRefTarget]; }\n"
+                    "fn macScopedCaller() { ext!(sub::subMacroTarget); }\n"
+                    "fn macExprCaller() { local_expr!(macroRefTarget); }\n"
+                    "fn macIdentCaller() { local_ident!(macroRefTarget); }\n"
+                    "fn macShadowCaller() { let macroRefTarget = 1; ext!(macroRefTarget); }\n"
+                    "fn macStructCaller() { let _ = ext!(S { macroRefTarget: 1 }); }\n"
+                    "fn macFieldCaller(a: S) { let _ = ext!(a.macroRefTarget); }\n"
+                    "fn macDslCaller() { sql!(SELECT macroRefTarget FROM t); }\n"
+                    "fn macDirectCallCaller() { ext!(macroRefTarget()); }\n"
+                    "fn macRepeatCaller() { ext!(macroRefTarget, macroRefTarget); }\n"
+                    "fn macNestedCaller() { ext!(macroApply(macroRefTarget)); }\n");
+
+    for (int i = 0; i < 55; i++) {
+        char fname[32];
+        char body[64];
+        snprintf(fname, sizeof(fname), "pad_%02d.rs", i);
+        snprintf(body, sizeof(body), "pub fn pad_fn_%02d() {}\n", i);
+        write_temp_file(tmp, fname, body);
+    }
+
+    char *old_workers = getenv("CBM_WORKERS");
+    char *saved_workers = old_workers ? strdup(old_workers) : NULL;
+    char *old_single = getenv("CBM_INDEX_SINGLE_THREAD");
+    char *saved_single = old_single ? strdup(old_single) : NULL;
+
+    int rc[2] = {-1, -1}, ref[2][ref_count], neg[2][neg_count];
+    int scoped[2] = {-1, -1}, direct_calls[2] = {-1, -1}, nested_apply[2] = {-1, -1};
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 0) {
+            cbm_setenv("CBM_INDEX_SINGLE_THREAD", "1", 1);
+        } else {
+            cbm_unsetenv("CBM_INDEX_SINGLE_THREAD");
+            cbm_setenv("CBM_WORKERS", "4", 1);
+        }
+        char db[512];
+        snprintf(db, sizeof(db), "%s/run_%d.db", tmp, pass);
+        cbm_pipeline_t *p = cbm_pipeline_new(tmp, db, CBM_MODE_FULL);
+        rc[pass] = p ? cbm_pipeline_run(p) : -1;
+        const char *proj = p ? cbm_pipeline_project_name(p) : NULL;
+        cbm_store_t *s = cbm_store_open_path(db);
+        if (s && proj) {
+            for (int i = 0; i < ref_count; i++)
+                ref[pass][i] =
+                    named_edge_count(s, proj, "CALL_REFERENCE", ref_callers[i], "macroRefTarget");
+            for (int i = 0; i < neg_count; i++)
+                neg[pass][i] =
+                    named_edge_count(s, proj, "CALL_REFERENCE", neg_callers[i], "macroRefTarget");
+            scoped[pass] =
+                named_edge_count(s, proj, "CALL_REFERENCE", "macScopedCaller", "subMacroTarget");
+            direct_calls[pass] =
+                named_edge_count(s, proj, "CALLS", "macDirectCallCaller", "macroRefTarget");
+            nested_apply[pass] =
+                named_edge_count(s, proj, "CALLS", "macNestedCaller", "macroApply");
+            cbm_store_close(s);
+        }
+        cbm_pipeline_free(p);
+    }
+
+    if (saved_workers) {
+        cbm_setenv("CBM_WORKERS", saved_workers, 1);
+        free(saved_workers);
+    } else {
+        cbm_unsetenv("CBM_WORKERS");
+    }
+    if (saved_single) {
+        cbm_setenv("CBM_INDEX_SINGLE_THREAD", saved_single, 1);
+        free(saved_single);
+    } else {
+        cbm_unsetenv("CBM_INDEX_SINGLE_THREAD");
+    }
+    th_rmtree(tmp);
+
+    ASSERT_EQ(rc[0], 0);
+    ASSERT_EQ(rc[1], 0);
+    for (int i = 0; i < ref_count; i++) {
+        ASSERT_GTE(ref[0][i], 1);
+        ASSERT_EQ(ref[1][i], ref[0][i]);
+    }
+    ASSERT_EQ(scoped[0], 1);
+    ASSERT_EQ(scoped[1], 1);
+    for (int i = 0; i < neg_count; i++) {
+        ASSERT_EQ(neg[0][i], 0);
+        ASSERT_EQ(neg[1][i], 0);
+    }
+    ASSERT_EQ(direct_calls[0], 1);
+    ASSERT_EQ(direct_calls[1], 1);
+    ASSERT_EQ(nested_apply[0], 1);
+    ASSERT_EQ(nested_apply[1], 1);
+    PASS();
+}
+
 /* Reproduce-first for the multi-worker determinism gap distilled from #1925:
  * the complexity pass walked Function/Method nodes and their CALLS targets in
  * temp-id order. Extract workers draw ids from one shared counter, so that
@@ -65419,6 +65538,7 @@ SUITE(pipeline_d) {
     RUN_TEST(pipeline_cpp_out_of_line_incremental_and_same_named_class_parity_issue3476);
     RUN_TEST(pipeline_cpp_out_of_line_pimpl_nested_class_issue3476);
     RUN_TEST(pipeline_call_reference_sequential_parallel_edge_set_parity);
+    RUN_TEST(pipeline_rust_macro_arg_call_reference_seq_par_parity);
     RUN_TEST(pipeline_complexity_props_independent_of_worker_order);
     RUN_TEST(pipeline_incremental_cross_file_call_reference_matches_fresh_full);
     RUN_TEST(pipeline_registry_ranks_by_extractor_verdict_full_and_incremental);

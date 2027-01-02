@@ -19579,6 +19579,51 @@ TEST(extract_rust_test_attr_marks_is_test_issue855) {
     PASS();
 }
 
+static int count_rust_call_ref_candidates(const CBMFileResult *r, const char *name) {
+    int count = 0;
+    for (int i = 0; i < r->usages.count; i++) {
+        const CBMUsage *u = &r->usages.items[i];
+        if (u->ref_name && strcmp(u->ref_name, name) == 0 && u->may_be_call_reference) {
+            count++;
+        }
+    }
+    return count;
+}
+
+TEST(extract_rust_macro_arg_callable_candidates) {
+    const char *src = "fn f1() { m!(show); }\n"
+                      "fn f2() { m!(a, show); }\n"
+                      "fn f3() { m![show]; }\n"
+                      "fn f4() { m!(a::show); }\n"
+                      "fn f5() { m!(apply(show)); }\n"
+                      "fn n1(x: S) { m!(x.show); }\n"
+                      "fn n2() { m!(S { show: 1 }); }\n"
+                      "fn n3() { m!(show!()); }\n"
+                      "fn n4() { m!(show()); }\n"
+                      "fn n5() { sql!(SELECT show FROM t); }\n";
+    CBMFileResult *r = extract(src, CBM_LANG_RUST, "t", "src/lib.rs");
+    ASSERT_NOT_NULL(r);
+    bool has_err = r->has_error;
+    int show_refs = count_rust_call_ref_candidates(r, "show");
+    int a_refs = count_rust_call_ref_candidates(r, "a");
+    int apply_refs = count_rust_call_ref_candidates(r, "apply");
+    int bad_span = 0;
+    for (int i = 0; i < r->usages.count; i++) {
+        const CBMUsage *u = &r->usages.items[i];
+        if (u->ref_name && strcmp(u->ref_name, "show") == 0 && u->may_be_call_reference &&
+            (u->site_end_byte - u->site_start_byte) != 4u) {
+            bad_span++;
+        }
+    }
+    cbm_free_result(r);
+    ASSERT_FALSE(has_err);
+    ASSERT_EQ(show_refs, 5);
+    ASSERT_EQ(a_refs, 1);
+    ASSERT_EQ(apply_refs, 0);
+    ASSERT_EQ(bad_span, 0);
+    PASS();
+}
+
 /* Function.is_test must follow the file's test-directory membership, not just
  * a test_/_test basename convention: a helper under tests/ with none of those
  * naming conventions (tests/helpers/fixtures.c) was previously indexed as an
@@ -27276,6 +27321,7 @@ SUITE(extraction) {
     RUN_TEST(extract_c_fname_macro_definitions_stay_distinct_issue1957);
     RUN_TEST(walk_defs_no_truncation_over_4096_issue668);
     RUN_TEST(extract_rust_test_attr_marks_is_test_issue855);
+    RUN_TEST(extract_rust_macro_arg_callable_candidates);
     RUN_TEST(extract_rust_cfg_test_scope_marks_is_test);
     RUN_TEST(extract_rust_is_exported_follows_visibility);
     RUN_TEST(extract_c_test_dir_marks_is_test_issue1294);

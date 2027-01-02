@@ -483,6 +483,137 @@ TEST(rustlsp_unknown_macro_bracket_expr_calls_resolve) {
     PASS();
 }
 
+static int count_resolved_kind(const CBMFileResult *r, const char *callerSub, const char *calleeSub,
+                               CBMResolvedKind kind) {
+    int n = 0;
+    for (int i = 0; i < r->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+        if (rc->kind == kind && rc->caller_qn && strstr(rc->caller_qn, callerSub) &&
+            rc->callee_qn && strstr(rc->callee_qn, calleeSub)) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static int count_joined_call_refs(const CBMFileResult *r, const char *callerSub,
+                                  const char *ref_name) {
+    int n = 0;
+    for (int i = 0; i < r->usages.count; i++) {
+        const CBMUsage *u = &r->usages.items[i];
+        if (!u->may_be_call_reference || !u->enclosing_func_qn ||
+            !strstr(u->enclosing_func_qn, callerSub) || !u->ref_name ||
+            strcmp(u->ref_name, ref_name) != 0) {
+            continue;
+        }
+        const CBMResolvedCall *rc = cbm_pipeline_find_lsp_reference(&r->resolved_calls, u, false);
+        if (rc) {
+            n++;
+        }
+    }
+    return n;
+}
+
+TEST(rustlsp_macro_arg_callable_references) {
+    const char *src = "struct S { show: i32 }\n"
+                      "fn show() {}\n"
+                      "fn apply(_f: fn()) {}\n"
+                      "macro_rules! mac_expr { ($f:expr) => { apply($f) }; }\n"
+                      "macro_rules! mac_ident { ($f:ident) => { $f() }; }\n"
+                      "macro_rules! discard { ($e:expr) => {}; }\n"
+                      "macro_rules! pass { ($e:expr) => { $e }; }\n"
+                      "fn h_paren() { ext!(show); }\n"
+                      "fn h_tuple() { ext!(1, show); }\n"
+                      "fn h_bracket() { ext![show]; }\n"
+                      "fn h_scoped() { ext!(crate::main::show); }\n"
+                      "fn h_mac_expr() { mac_expr!(show); }\n"
+                      "fn h_mac_ident() { mac_ident!(show); }\n"
+                      "fn n_shadow() { let show = 1; ext!(show); }\n"
+                      "fn n_struct() { let _ = ext!(S { show: 1 }); }\n"
+                      "fn n_field(a: S) { let _ = ext!(a.show); }\n"
+                      "fn n_dsl() { sql!(SELECT show FROM t); }\n"
+                      "fn n_mac_discard() { discard!(show()); }\n"
+                      "fn e_direct_call() { ext!(show()); }\n"
+                      "fn e_repeat() { ext!(show, show); }\n"
+                      "fn e_nested_arg() { ext!(apply(show)); }\n"
+                      "fn e_mac_pass() { pass!(show()); }\n";
+    CBMFileResult *r = extract_rust(src);
+    ASSERT_NOT_NULL(r);
+
+    int h_paren = count_joined_call_refs(r, "h_paren", "show");
+    int h_tuple = count_joined_call_refs(r, "h_tuple", "show");
+    int h_bracket = count_joined_call_refs(r, "h_bracket", "show");
+    int h_scoped = count_joined_call_refs(r, "h_scoped", "show");
+    int h_mac_expr = count_joined_call_refs(r, "h_mac_expr", "show");
+    int h_mac_ident = count_joined_call_refs(r, "h_mac_ident", "show");
+    int n_shadow = count_resolved_kind(r, "n_shadow", "show", CBM_RESOLVED_CALL_REFERENCE);
+    int n_struct = count_resolved_kind(r, "n_struct", "show", CBM_RESOLVED_CALL_REFERENCE);
+    int n_field = count_resolved_kind(r, "n_field", "show", CBM_RESOLVED_CALL_REFERENCE);
+    int n_dsl = count_resolved_kind(r, "n_dsl", "show", CBM_RESOLVED_CALL_REFERENCE);
+    int n_mac_discard_call =
+        count_resolved_kind(r, "n_mac_discard", "show", CBM_RESOLVED_INVOCATION);
+    int n_mac_discard_ref =
+        count_resolved_kind(r, "n_mac_discard", "show", CBM_RESOLVED_CALL_REFERENCE);
+    int e_direct_call = count_resolved_kind(r, "e_direct_call", "show", CBM_RESOLVED_INVOCATION);
+    int e_direct_ref = count_resolved_kind(r, "e_direct_call", "show", CBM_RESOLVED_CALL_REFERENCE);
+    int e_repeat = count_joined_call_refs(r, "e_repeat", "show");
+    int e_nested_call = count_resolved_kind(r, "e_nested_arg", "apply", CBM_RESOLVED_INVOCATION);
+    int e_nested_ref = count_joined_call_refs(r, "e_nested_arg", "show");
+    int e_mac_pass_call = count_resolved_kind(r, "e_mac_pass", "show", CBM_RESOLVED_INVOCATION);
+    int e_mac_pass_ref = count_resolved_kind(r, "e_mac_pass", "show", CBM_RESOLVED_CALL_REFERENCE);
+    cbm_free_result(r);
+
+    ASSERT_EQ(h_paren, 1);
+    ASSERT_EQ(h_tuple, 1);
+    ASSERT_EQ(h_bracket, 1);
+    ASSERT_EQ(h_scoped, 1);
+    ASSERT_EQ(h_mac_expr, 1);
+    ASSERT_EQ(h_mac_ident, 1);
+    ASSERT_EQ(n_shadow, 0);
+    ASSERT_EQ(n_struct, 0);
+    ASSERT_EQ(n_field, 0);
+    ASSERT_EQ(n_dsl, 0);
+    ASSERT_EQ(n_mac_discard_call, 0);
+    ASSERT_EQ(n_mac_discard_ref, 0);
+    ASSERT_EQ(e_direct_call, 1);
+    ASSERT_EQ(e_direct_ref, 0);
+    ASSERT_EQ(e_repeat, 2);
+    ASSERT_EQ(e_nested_call, 1);
+    ASSERT_EQ(e_nested_ref, 1);
+    ASSERT_EQ(e_mac_pass_call, 1);
+    ASSERT_EQ(e_mac_pass_ref, 0);
+
+    /* Cross-file module-qualified `sub::sub_show` inside a macro invocation. */
+    const char *cross_src = "fn h_cross() { ext!(sub::sub_show); }\n";
+    CBMFileResult *cr = cbm_extract_file(cross_src, (int)strlen(cross_src), CBM_LANG_RUST, "test",
+                                         "src/main.rs", 0, NULL, NULL);
+    ASSERT_NOT_NULL(cr);
+    CBMArena a;
+    cbm_arena_init(&a);
+    CBMRustLSPDef def = {0};
+    def.qualified_name = "test.sub.sub_show";
+    def.short_name = "sub_show";
+    def.label = "Function";
+    def.def_module_qn = "test.sub";
+    CBMResolvedCallArray out = {0};
+    cbm_run_rust_lsp_cross(&a, cross_src, (int)strlen(cross_src), "test.src.main", &def, 1, NULL,
+                           NULL, 0, NULL, &out);
+    int cross_joined = 0;
+    for (int i = 0; i < cr->usages.count; i++) {
+        const CBMUsage *u = &cr->usages.items[i];
+        if (u->may_be_call_reference && u->ref_name && strcmp(u->ref_name, "sub_show") == 0) {
+            const CBMResolvedCall *hit = cbm_pipeline_find_lsp_reference(&out, u, false);
+            if (hit && hit->callee_qn && strcmp(hit->callee_qn, "test.sub.sub_show") == 0) {
+                cross_joined++;
+            }
+        }
+    }
+    cbm_arena_destroy(&a);
+    cbm_free_result(cr);
+    ASSERT_EQ(cross_joined, 1);
+    PASS();
+}
+
 /* Unknown DSL macros whose token tree contains `=>` syntax (e.g.
  * `t!("key", {"fee" => format_val(x.max_fee())})`) still resolve valid call
  * and method-call expressions inside the partial parse tree. */
@@ -8665,5 +8796,6 @@ void suite_rust_lsp(void) {
 
     /* Unknown/external and DSL macro argument call resolution */
     RUN_TEST(rustlsp_unknown_macro_bracket_expr_calls_resolve);
+    RUN_TEST(rustlsp_macro_arg_callable_references);
     RUN_TEST(rustlsp_unknown_dsl_macro_fat_arrow_calls_resolve);
 }
